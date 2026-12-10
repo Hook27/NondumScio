@@ -1,3 +1,5 @@
+import type { CaptionBlock } from './caption';
+
 /**
  * De bouwstenen van de knipper. Alle maten zijn bronpixels van de screenshot.
  */
@@ -38,6 +40,11 @@ export type ClipOptions = {
   snap: boolean;
   /** Lege rijen boven- en onderaan elke kolom weghalen. */
   trimTop: boolean;
+  /** Precies de gewenste verhouding, aangevuld met wit. */
+  exactRatio: boolean;
+  /** Een bronvermelding onder de afbeelding, en of de naam van de screenshot erin staat. */
+  caption: boolean;
+  captionFileName: boolean;
   format: ImageFormat;
   /** Kwaliteit voor JPEG en WebP, in procenten. */
   quality: number;
@@ -74,8 +81,12 @@ export type OutputImage = {
   h: number;
   /** De hoogte van de langste kolom (over alle afbeeldingen). */
   ch: number;
-  /** Hoe ver de inhoud naar rechts staat (bij een vaste verhouding; nu altijd 0). */
+  /** Hoe ver de inhoud naar rechts staat (bij een exacte verhouding die smaller is dan de inhoud). */
   ox: number;
+  /** De bronvermelding, of null. */
+  cap: CaptionBlock | null;
+  /** De bovenkant van het gebied van de bronvermelding. */
+  capY: number;
 };
 
 export type Layout = {

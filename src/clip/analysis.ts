@@ -1,3 +1,4 @@
+import type { CaptionBlock } from './caption';
 import type {
   Box,
   ClipOptions,
@@ -266,13 +267,17 @@ export function columnsOf(
 
 /**
  * De opmaak van de uitvoer. Alle afbeeldingen even groot: breedte voor `per` kolommen, hoogte van
- * de langste kolom overal; minder of kortere kolommen worden met wit aangevuld.
+ * de langste kolom overal; minder of kortere kolommen worden met wit aangevuld. Met `caption` komt
+ * er een bronvermelding onder (`caption` maakt het blok voor afbeelding i van n, bij breedte w).
+ * Met een exacte verhouding: te breed → wit onder de kolommen (de bronvermelding blijft onderaan);
+ * te hoog → wit links en rechts, de inhoud in het midden.
  */
 export function makeLayout(
   strip: Strip,
   boxes: readonly Box[],
   cuts: readonly Cut[],
   o: ClipOptions,
+  caption?: (w: number, index: number, count: number) => CaptionBlock,
 ): Layout | null {
   const cols = columnsOf(strip, boxes, cuts, o.trimTop);
   if (cols.length === 0) return null;
@@ -283,8 +288,29 @@ export function makeLayout(
   const m = Math.max(0, o.margin || 0);
   const w = per * strip.W + (per - 1) * g + 2 * m;
   const ch = Math.max(...cols.map((c) => c.b - c.a));
-  const h = ch + 2 * m;
-  const imgs: OutputImage[] = groups.map((group) => ({ cols: group, w, h, ch, ox: 0 }));
+  const caps = groups.map((_, i) => (o.caption && caption ? caption(w, i, groups.length) : null));
+  const capH = Math.max(0, ...caps.map((c) => (c ? c.h : 0)));
+  let W = w;
+  let H = ch + 2 * m + capH;
+  let ox = 0;
+  if (o.exactRatio) {
+    const r = o.ratio || 1.4142;
+    if (W / H > r) H = Math.round(W / r);
+    else if (W / H < r) {
+      W = Math.round(H * r);
+      ox = Math.round((W - w) / 2);
+    }
+  }
+  const capY = H - m - capH;
+  const imgs: OutputImage[] = groups.map((group, i) => ({
+    cols: group,
+    w: W,
+    h: H,
+    ch,
+    ox,
+    cap: caps[i] ?? null,
+    capY,
+  }));
   return { strip, cols, imgs, g, m };
 }
 

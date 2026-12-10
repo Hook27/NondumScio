@@ -14,7 +14,8 @@ import { PreviewDialog, Summary, Thumbs } from './ClipPreview';
 import { ClipViewer, removeBox, removeCut, scrollToSource } from './ClipViewer';
 import { swapBox } from './edit';
 import { FORMATS, suggestName } from './names';
-import { encode, renderImage } from './render';
+import { captionBlock, captionParts, type CaptionBlock } from './caption';
+import { canvasMeasure, encode, renderImage } from './render';
 import {
   closeImage,
   commit,
@@ -26,7 +27,9 @@ import {
   SCALES,
   say,
   setOption,
+  setSource,
   setView,
+  trimBoxes,
   useClipState,
   type ClipImage,
   type Message,
@@ -44,7 +47,8 @@ export function ClipTool() {
   const s = useClipState();
   const [ask, saveDialog] = useSaveDialog();
   const [preview, setPreview] = useState(false);
-  const layout = s.image ? currentLayout(s) : null;
+  const caption = useCaption();
+  const layout = s.image ? currentLayout(s, caption) : null;
 
   // Plakken (Ctrl+V) van een screenshot uit het klembord, behalve in een tekstveld.
   useEffect(() => {
@@ -66,7 +70,7 @@ export function ClipTool() {
   /** Eerst het naamvenster, dan de afbeeldingen (met een volgnummer als het er meer zijn). */
   const save = (indices?: number[]) => {
     const now = getClipState();
-    const current = now.image ? currentLayout(now) : null;
+    const current = now.image ? currentLayout(now, caption) : null;
     if (!now.image || !current) return;
     const which = indices ?? current.imgs.map((_, i) => i);
     const total = current.imgs.length;
@@ -355,6 +359,15 @@ function BoxesPanel() {
           type="button"
           class="button button--secondary"
           disabled={s.boxes.length === 0}
+          data-tip={b.trimTip}
+          onClick={trimBoxes}
+        >
+          {s.sel !== null ? b.trimOne : b.trimAll}
+        </button>
+        <button
+          type="button"
+          class="button button--secondary"
+          disabled={s.boxes.length === 0}
           onClick={() =>
             commit(
               { boxes: [], cuts: [], sel: null, selCut: null, autoCuts: true },
@@ -478,6 +491,11 @@ function LayoutPanel({ layout }: { layout: Layout | null }) {
           ))}
         </select>
       </div>
+      <Check
+        label={l.exactRatio}
+        checked={o.exactRatio}
+        onChange={(checked) => setOption('exactRatio', checked)}
+      />
       <NumberField
         label={l.cols}
         value={o.colsAuto && layout ? layout.cols.length : o.cols}
@@ -684,6 +702,106 @@ function OutputPanel() {
           ))}
         </select>
       </div>
+      <CaptionFields />
     </section>
   );
+}
+
+/** De bronvermelding: aan of uit, en de velden (alleen te gebruiken als hij aan staat). */
+function CaptionFields() {
+  const { t } = useI18n();
+  const cap = t.clip.caption;
+  const s = useClipState();
+  const urlId = useId();
+  const dateId = useId();
+  const noteId = useId();
+  const hintId = useId();
+  const off = !s.options.caption;
+  return (
+    <>
+      <Check
+        label={cap.toggle}
+        checked={s.options.caption}
+        onChange={(checked) => setOption('caption', checked)}
+      />
+      {s.image && (
+        <fieldset class="clip-fieldset clip-caption" disabled={off} aria-describedby={hintId}>
+          <legend class="visually-hidden">{cap.toggle}</legend>
+          <div class="clip-row clip-row--stack">
+            <label for={urlId}>{cap.url}</label>
+            <input
+              id={urlId}
+              class="clip-text"
+              type="url"
+              placeholder="https://…"
+              spellcheck={false}
+              value={s.source.url}
+              onInput={(event) => setSource({ url: event.currentTarget.value })}
+            />
+          </div>
+          <div class="clip-row">
+            <label for={dateId}>{cap.date}</label>
+            <input
+              id={dateId}
+              class="clip-text clip-text--date"
+              type="date"
+              value={s.source.date}
+              onInput={(event) => setSource({ date: event.currentTarget.value })}
+            />
+          </div>
+          <div class="clip-row clip-row--stack">
+            <label for={noteId}>{cap.note}</label>
+            <input
+              id={noteId}
+              class="clip-text"
+              type="text"
+              placeholder={cap.notePlaceholder}
+              value={s.source.note}
+              onInput={(event) => setSource({ note: event.currentTarget.value })}
+            />
+          </div>
+          <Check
+            label={cap.fileName}
+            checked={s.options.captionFileName}
+            onChange={(checked) => setOption('captionFileName', checked)}
+          />
+          <p id={hintId} class="compare-settings__hint">
+            {cap.hint}
+          </p>
+        </fieldset>
+      )}
+    </>
+  );
+}
+
+/**
+ * Maakt het blok van de bronvermelding voor afbeelding i van n, in de taal van de app, met de
+ * velden van deze screenshot en het tijdstip van nu.
+ */
+function useCaption(): (w: number, index: number, count: number) => CaptionBlock {
+  const { t, language } = useI18n();
+  const cap = t.clip.caption;
+  const texts = {
+    source: cap.source,
+    date: cap.dateLine,
+    note: cap.noteLine,
+    file: cap.file,
+    made: cap.made,
+    image: cap.image,
+  };
+  const measure = canvasMeasure();
+  return (w, index, count) => {
+    const now = getClipState();
+    const input = {
+      ...now.source,
+      fileName: now.options.captionFileName && now.image ? now.image.name : null,
+      made: new Date(),
+    };
+    return captionBlock(
+      w,
+      now.options.margin,
+      captionParts(input, texts, language, index, count),
+      measure,
+    );
+  };
 }

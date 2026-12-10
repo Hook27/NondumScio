@@ -29,6 +29,9 @@ const OPTIONS: ClipOptions = {
   gapBox: 16,
   snap: true,
   trimTop: true,
+  exactRatio: false,
+  caption: false,
+  captionFileName: false,
   format: 'png',
   quality: 90,
   scale: 1,
@@ -277,6 +280,42 @@ describe('opmaak van de uitvoer', () => {
       { sx: 100, sy: 0, sw: 200, sh: 1000, dx: 32 + 100, dy: 32 },
       { sx: 0, sy: 2000, sw: 400, sh: 500, dx: 32, dy: 32 + 1016 },
     ]);
+  });
+
+  it('exacte verhouding: te breed krijgt wit eronder, te hoog wit links en rechts', () => {
+    // Drie kolommen van 400 breed en ±1000 hoog: breder dan A4 staand, smaller dan 2 : 1.
+    const wide = makeLayout(strip, boxes, cuts, { ...OPTIONS, exactRatio: true, ratio: 0.7071 })!;
+    const im = wide.imgs[0]!;
+    expect(Math.abs(im.w / im.h - 0.7071)).toBeLessThan(0.001);
+    expect(im.ox).toBe(0);
+    const plain = makeLayout(strip, boxes, cuts, OPTIONS)!.imgs[0]!;
+    expect(im.w).toBe(plain.w);
+
+    const tall = makeLayout(strip, boxes, cuts, { ...OPTIONS, exactRatio: true, ratio: 2 })!;
+    const t2 = tall.imgs[0]!;
+    expect(Math.abs(t2.w / t2.h - 2)).toBeLessThan(0.001);
+    expect(t2.h).toBe(plain.h);
+    expect(t2.ox).toBe(Math.round((t2.w - plain.w) / 2));
+  });
+
+  it('een bronvermelding maakt de afbeelding hoger en staat onderaan', () => {
+    const cap = { fs: 13, font: '13px mono', lines: ['Bron: x'], h: 40 };
+    const without = makeLayout(strip, boxes, cuts, OPTIONS, () => cap)!.imgs[0]!;
+    expect(without.cap).toBeNull();
+    const withCap = makeLayout(strip, boxes, cuts, { ...OPTIONS, caption: true }, () => cap)!;
+    const im = withCap.imgs[0]!;
+    expect(im.cap).toBe(cap);
+    expect(im.h).toBe(without.h + 40);
+    expect(im.capY).toBe(im.h - 32 - 40);
+    // Met een exacte verhouding blijft hij onderaan.
+    const exact = makeLayout(
+      strip,
+      boxes,
+      cuts,
+      { ...OPTIONS, caption: true, exactRatio: true, ratio: 0.7071 },
+      () => cap,
+    )!.imgs[0]!;
+    expect(exact.capY).toBe(exact.h - 32 - 40);
   });
 
   it('zonder kolommen geen opmaak', () => {

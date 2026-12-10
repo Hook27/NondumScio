@@ -4390,6 +4390,32 @@ button.outline__entry:hover,
   border: 0;
 }
 
+/* Een label boven een breed veld (URL, notitie). */
+.clip-row--stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.2rem;
+}
+
+.clip-text {
+  min-width: 0;
+  padding: 0.3rem 0.45rem;
+  color: var(--text);
+  font: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.clip-text--date {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* De velden van de bronvermelding staan uit zolang de bronvermelding uit staat. */
+.clip-caption:disabled {
+  opacity: 0.6;
+}
+
 .clip-list {
   margin: 0;
   padding: 0;
