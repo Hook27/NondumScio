@@ -201,6 +201,23 @@ test.describe('Webpagina knippen', () => {
     await expect(page.getByTestId('clip-status')).toHaveText(c.msg.cutRemoved);
   });
 
+  test('de coördinaten van de muis laten het beeld niet verspringen', async ({ page }) => {
+    // Bij elke vensterbreedte: ook waar de knoppenbalk net op één regel past (daar ging het mis).
+    await openScreenshot(page);
+    const viewport = page.getByTestId('clip-viewport');
+    const coords = page.getByTestId('clip-coords');
+    for (let width = 1100; width <= 2000; width += 10) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.mouse.move(5, 5);
+      await expect(coords).toBeHidden();
+      const before = await viewport.boundingBox();
+      const stage = (await page.locator('.clip-stage').boundingBox())!;
+      await page.mouse.move(stage.x + stage.width / 2, stage.y + 100);
+      await expect(coords).toBeVisible();
+      expect(await viewport.boundingBox(), `${width} px`).toEqual(before);
+    }
+  });
+
   test('sluiten vraagt eerst, en de geladen weergave is toegankelijk', async ({ page }) => {
     await openScreenshot(page);
     await page.getByTestId('clip-viewport').focus();

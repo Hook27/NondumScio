@@ -4524,6 +4524,7 @@ button.outline__entry:hover,
 }
 
 .clip-viewer {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -4560,11 +4561,20 @@ button.outline__entry:hover,
   background: var(--border);
 }
 
-.clip-toolbar__coords {
-  margin-left: auto;
-  color: var(--text-muted);
+/* De coördinaten van de muis: een label rechtsonder op het beeld, buiten de opmaak, zodat het
+   beeld niet verspringt als ze verschijnen of verdwijnen. */
+.clip-coords {
+  position: absolute;
+  right: 1.4rem;
+  bottom: 0.5rem;
+  padding: 0.1rem 0.45rem;
+  color: var(--text);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.8rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  pointer-events: none;
 }
 
 .clip-viewport {

@@ -660,9 +660,6 @@ export function ClipViewer({ image, onSave }: { image: ClipImage; onSave: () => 
         <span class="clip-toolbar__sep" aria-hidden="true" />
         <IconButton icon="undo" label={c.undo} disabled={s.undo.length === 0} onClick={undo} />
         <IconButton icon="redo" label={c.redo} disabled={s.redo.length === 0} onClick={redo} />
-        <span class="clip-toolbar__coords" aria-hidden="true">
-          {coords ? c.coords.replace('{x}', String(coords.x)).replace('{y}', String(coords.y)) : ''}
-        </span>
       </div>
       <div
         ref={viewport}
@@ -729,6 +726,12 @@ export function ClipViewer({ image, onSave }: { image: ClipImage; onSave: () => 
           </svg>
         </div>
       </div>
+      {/* Op het beeld en niet in de knoppenbalk: zo verandert de ruimte niet als ze verschijnen. */}
+      {coords && (
+        <span class="clip-coords" aria-hidden="true" data-testid="clip-coords">
+          {c.coords.replace('{x}', String(coords.x)).replace('{y}', String(coords.y))}
+        </span>
+      )}
     </div>
   );
 }
