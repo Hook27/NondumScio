@@ -1,0 +1,73 @@
+import { MAX_AREA, MAX_SIDE, piecesOf } from './analysis';
+import { FORMATS } from './names';
+import type { ImageFormat, Layout } from './types';
+
+/**
+ * Tekent afbeelding `index` van de opmaak op een nieuw canvas, op schaal `scale`. Elk stuk gaat
+ * rechtstreeks van de screenshot naar zijn plek (afgerond per stuk, zodat er geen naden ontstaan).
+ * Geeft `null` als het canvas te groot zou worden voor de browser.
+ */
+export function renderImage(
+  source: CanvasImageSource,
+  layout: Layout,
+  index: number,
+  scale: number,
+): HTMLCanvasElement | null {
+  const image = layout.imgs[index];
+  if (!image) return null;
+  const cw = Math.max(1, Math.round(image.w * scale));
+  const ch = Math.max(1, Math.round(image.h * scale));
+  if (cw > MAX_SIDE || ch > MAX_SIDE || cw * ch > MAX_AREA) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, cw, ch);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  for (const p of piecesOf(layout, image)) {
+    const x0 = Math.round(p.dx * scale);
+    const y0 = Math.round(p.dy * scale);
+    const x1 = Math.round((p.dx + p.sw) * scale);
+    const y1 = Math.round((p.dy + p.sh) * scale);
+    if (x1 > x0 && y1 > y0) ctx.drawImage(source, p.sx, p.sy, p.sw, p.sh, x0, y0, x1 - x0, y1 - y0);
+  }
+  return canvas;
+}
+
+/** Codeert een canvas als PNG, JPEG of WebP; `null` als de browser dat niet kon. */
+export function encode(
+  canvas: HTMLCanvasElement,
+  format: ImageFormat,
+  quality: number,
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), FORMATS[format].mime, quality / 100);
+  });
+}
+
+/**
+ * Leest pixels uit de screenshot via één hergebruikt canvas (zo vaak lezen gaat sneller met
+ * `willReadFrequently`). Het hele beeld komt nooit tegelijk op een canvas.
+ */
+export function canvasReader(
+  image: CanvasImageSource,
+): (x: number, y: number, w: number, h: number) => Uint8ClampedArray {
+  let canvas: HTMLCanvasElement | null = null;
+  let ctx: CanvasRenderingContext2D | null = null;
+  return (x, y, w, h) => {
+    if (!canvas) canvas = document.createElement('canvas');
+    if (canvas.width < w || canvas.height < h) {
+      canvas.width = Math.max(canvas.width, w);
+      canvas.height = Math.max(canvas.height, h);
+      ctx = null;
+    }
+    ctx ??= canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return new Uint8ClampedArray(w * h * 4);
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(image, x, y, w, h, 0, 0, w, h);
+    return ctx.getImageData(0, 0, w, h).data;
+  };
+}

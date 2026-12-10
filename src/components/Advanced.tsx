@@ -74,6 +74,7 @@ const tools: Record<AdvancedId, () => Promise<FunctionComponent>> = {
   compare: async () => (await import('../compare/CompareTool')).CompareTool,
   text: async () => (await import('../text/TextTool')).TextTool,
   triage: async () => (await import('../triage/TriageTool')).TriageTool,
+  clip: async () => (await import('../clip/ClipTool')).ClipTool,
 };
 
 function Tool({ id }: { id: AdvancedId }) {
