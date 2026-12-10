@@ -98,7 +98,9 @@ export function encode(
   quality: number,
 ): Promise<Blob | null> {
   return new Promise((resolve) => {
-    canvas.toBlob((blob) => resolve(blob), FORMATS[format].mime, quality / 100);
+    // Voor een PDF: het beeld als PNG (scherp); de PDF eromheen komt daarna.
+    const mime = format === 'pdf' ? 'image/png' : FORMATS[format].mime;
+    canvas.toBlob((blob) => resolve(blob), mime, quality / 100);
   });
 }
 

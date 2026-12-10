@@ -1307,7 +1307,10 @@ export const en: Messages = {
         png: 'PNG (sharp, larger)',
         jpeg: 'JPEG (smaller)',
         webp: 'WebP',
+        pdf: 'PDF (A4, for printing)',
       },
+      pdfHint:
+        'One PDF with an A4 page per image, portrait or landscape to suit the image. The image goes in sharp (as PNG); the text cannot be selected.',
       quality: 'Quality (JPEG and WebP)',
       scale: 'Scale',
     },
@@ -1373,6 +1376,7 @@ export const en: Messages = {
     },
     save: {
       title: 'Save image',
+      titlePdf: 'Save PDF',
       titleMany: 'Save {n} images',
       hintMany: 'Each image gets a number after the name, like _1of{n}.',
       part: '{name}_{n}of{total}',
@@ -1398,6 +1402,7 @@ export const en: Messages = {
       redone: 'Redone.',
       saving: 'Making the image…',
       saved: 'Saved: {name} ({size}).',
+      savedPdf: 'Saved: {name} ({size}, pages: {n}).',
       savedMany: '{n} images saved.',
       tooBig: 'Image {n} is too large ({why}). Choose a smaller scale or several images.',
       renderFailed: 'Could not make the image.',
