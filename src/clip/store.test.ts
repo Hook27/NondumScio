@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { unsavedSources } from '../lib/unsavedWarning';
-import { RowProfiles, toStrip } from './analysis';
+import { toStrip } from './analysis';
 import {
   closeImage,
   commit,
@@ -13,10 +13,12 @@ import {
   redo,
   resetClip,
   setOption,
+  setSource,
+  trimBoxes,
   undo,
   type ClipImage,
 } from './store';
-import { fakeImage, lines } from './testImage';
+import { fakeImage, lines, paintedImage } from './testImage';
 import type { Box } from './types';
 
 const W = 400;
@@ -32,7 +34,7 @@ const image = {
 
 function open() {
   const img = fakeImage(W, { text: lines(0, H) });
-  openTestImage(image, new RowProfiles(img.read, H));
+  openTestImage(image, img.read);
 }
 
 const box = (id: number, x: number, y: number, w: number, h: number): Box => ({ id, x, y, w, h });
@@ -137,5 +139,74 @@ describe('de toestand van Webpagina knippen', () => {
     commit({ boxes: [box(1, 0, 0, W, H)], sel: 1, nextId: 2 }, { before: getClipState() });
     commit({ boxes: [] }, { before: getClipState() });
     expect(getClipState().sel).toBeNull();
+  });
+});
+
+describe('stap 2: bijsnijden en bronvermelding', () => {
+  /** Grijs met een witte kaart (100–300 × 100–5900) en tekst (120–280). */
+  const page = paintedImage((x, y) => {
+    if (x < 100 || x >= 300 || y < 100 || y >= 5900) return [233, 236, 239];
+    return x >= 120 && x < 280 && y >= 150 && y < 5850 && y % 30 < 16
+      ? [20, 20, 20]
+      : [255, 255, 255];
+  });
+
+  function openPage(name = 'screencapture-www-ad-nl-x-2026-11-14-19_12_52.png') {
+    resetClip();
+    openTestImage({ ...image, name }, page);
+  }
+
+  it('snijdt alleen het gekozen kader bij, of alle kaders; ongedaan maken kan', () => {
+    openPage();
+    commit(
+      { boxes: [box(1, 0, 0, W, 3000), box(2, 0, 3000, W, 3000)], sel: 2, nextId: 3 },
+      { before: getClipState() },
+    );
+    trimBoxes();
+    let s = getClipState();
+    expect(s.boxes[0]).toEqual(box(1, 0, 0, W, 3000));
+    expect(s.boxes[1]!.x).toBeGreaterThanOrEqual(112);
+    expect(s.message).toEqual({ key: 'trimmedOne', values: { n: 1 } });
+    commit({ sel: null }, {});
+    trimBoxes();
+    s = getClipState();
+    expect(s.boxes[0]!.x).toBeGreaterThanOrEqual(112);
+    expect(s.message.key).toBe('trimmedOne');
+    trimBoxes();
+    expect(getClipState().message.key).toBe('nothingToTrim');
+    undo();
+    undo();
+    expect(getClipState().boxes).toEqual([box(1, 0, 0, W, 3000), box(2, 0, 3000, W, 3000)]);
+  });
+
+  it('de datum komt uit de bestandsnaam, anders vandaag; URL en notitie beginnen leeg', () => {
+    openPage();
+    expect(getClipState().source).toEqual({ url: '', note: '', date: '2026-11-14' });
+    openPage('foto.png');
+    expect(getClipState().source.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(getClipState().source.date).not.toBe('2026-11-14');
+  });
+
+  it('velden van de bronvermelding wijzigen telt als werk, als de bronvermelding aan staat', () => {
+    openPage();
+    commit({ boxes: [box(1, 0, 0, W, H)], nextId: 2 }, { before: getClipState() });
+    markSaved();
+    setSource({ url: 'https://ad.nl' });
+    expect(getClipState().source.url).toBe('https://ad.nl');
+    expect(unsavedSources()).not.toContain('clip');
+    setOption('caption', true);
+    markSaved();
+    setSource({ note: 'dossier 12' });
+    expect(unsavedSources()).toContain('clip');
+  });
+
+  it('met bronvermelding wordt de afbeelding hoger', () => {
+    openPage();
+    commit({ boxes: [box(1, 0, 0, W, H)], nextId: 2 }, { before: getClipState() });
+    const block = { fs: 13, font: '13px mono', lines: ['x'], h: 50 };
+    const plain = currentLayout(getClipState(), () => block)!.imgs[0]!;
+    setOption('caption', true);
+    const withCaption = currentLayout(getClipState(), () => block)!.imgs[0]!;
+    expect(withCaption.h).toBe(plain.h + 50);
   });
 });

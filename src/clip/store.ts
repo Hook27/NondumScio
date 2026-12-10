@@ -2,8 +2,11 @@ import { useEffect, useState } from 'preact/hooks';
 import type { Messages } from '../i18n/nl';
 import { setUnsavedWork } from '../lib/unsavedWarning';
 import { autoCuts, keepValidCuts, makeLayout, makeStrip, RowProfiles, stripKey } from './analysis';
+import type { CaptionBlock } from './caption';
+import { dateFromName } from './names';
 import { canvasReader } from './render';
-import type { Box, ClipOptions, Cut, Layout, Strip } from './types';
+import { trimBox } from './trim';
+import type { Box, ClipOptions, Cut, Layout, PixelSource, Strip } from './types';
 
 /**
  * De toestand van Webpagina knippen. Hij staat buiten de weergave, zodat het werk blijft staan als
@@ -30,6 +33,9 @@ export type ClipImage = {
   size: number;
 };
 
+/** Wat er bij één screenshot hoort in de bronvermelding (niet onthouden voor een volgende). */
+export type SourceFields = { url: string; date: string; note: string };
+
 type Snapshot = { boxes: Box[]; cuts: Cut[]; autoCuts: boolean };
 
 export type ClipState = {
@@ -49,6 +55,8 @@ export type ClipState = {
   undo: Snapshot[];
   redo: Snapshot[];
   message: Message;
+  /** De bronvermelding van deze screenshot: URL, datum (JJJJ-MM-DD) en notitie. */
+  source: SourceFields;
   /** Er is werk dat nog niet opgeslagen is. */
   unsaved: boolean;
 };
@@ -77,6 +85,9 @@ export const DEFAULT_OPTIONS: ClipOptions = {
   gapBox: 16,
   snap: true,
   trimTop: true,
+  exactRatio: false,
+  caption: false,
+  captionFileName: false,
   format: 'png',
   quality: 90,
   scale: 1,
@@ -100,12 +111,15 @@ const INITIAL: ClipState = {
   redo: [],
   message: { key: 'ready' },
   unsaved: false,
+  source: { url: '', date: '', note: '' },
 };
 
 let state: ClipState = INITIAL;
 const listeners = new Set<() => void>();
 /** De metingen van de witregels, per geopende screenshot. */
 let profiles: RowProfiles | null = null;
+/** Waar de pixels van de geopende screenshot vandaan komen (voor bijsnijden). */
+let reader: PixelSource | null = null;
 
 function setState(next: ClipState) {
   state = next;
@@ -133,6 +147,7 @@ export function useClipState(): ClipState {
 export function resetClip(): void {
   if (state.image) URL.revokeObjectURL(state.image.url);
   profiles = null;
+  reader = null;
   memo = null;
   setState(INITIAL);
 }
@@ -152,9 +167,12 @@ export function currentStrip(s: ClipState = state): Strip | null {
 }
 
 /** De opmaak van de uitvoer, of `null` als er nog niets is. */
-export function currentLayout(s: ClipState = state): Layout | null {
+export function currentLayout(
+  s: ClipState = state,
+  caption?: (w: number, index: number, count: number) => CaptionBlock,
+): Layout | null {
   const strip = currentStrip(s);
-  return strip ? makeLayout(strip, s.boxes, s.cuts, s.options) : null;
+  return strip ? makeLayout(strip, s.boxes, s.cuts, s.options, caption) : null;
 }
 
 // ---------------------------------------------------------------- wijzigen
@@ -277,13 +295,18 @@ export async function openImage(file: File): Promise<void> {
   if (state.image) URL.revokeObjectURL(state.image.url);
   const W = el.naturalWidth;
   const H = el.naturalHeight;
-  profiles = new RowProfiles(canvasReader(el), H);
+  reader = canvasReader(el);
+  profiles = new RowProfiles(reader, H);
   memo = null;
+  const name = file.name || 'screenshot.png';
+  // Nieuwe pagina, nieuwe bron: de URL en notitie van de vorige horen er niet meer bij. De datum
+  // komt uit de bestandsnaam (GoFullPage zet daar de datum van de screenshot in), anders vandaag.
   setState({
     ...INITIAL,
     options: state.options,
     tool: state.tool === 'hand' ? 'box' : state.tool,
-    image: { el, url, W, H, name: file.name || 'screenshot.png', size: file.size },
+    image: { el, url, W, H, name, size: file.size },
+    source: { url: '', note: '', date: dateFromName(name) ?? today() },
     message: { key: 'loaded', values: { w: W, h: H } },
   });
 }
@@ -292,13 +315,62 @@ export async function openImage(file: File): Promise<void> {
 export function closeImage(): void {
   if (state.image) URL.revokeObjectURL(state.image.url);
   profiles = null;
+  reader = null;
   memo = null;
   setState({ ...INITIAL, options: state.options });
 }
 
 /** Voor de tests: een screenshot "openen" zonder echte afbeelding. */
-export function openTestImage(image: ClipImage, source: RowProfiles): void {
-  profiles = source;
+export function openTestImage(image: ClipImage, read: PixelSource): void {
+  reader = read;
+  profiles = new RowProfiles(read, image.H);
   memo = null;
-  setState({ ...INITIAL, options: state.options, image });
+  setState({
+    ...INITIAL,
+    options: state.options,
+    image,
+    source: { url: '', note: '', date: dateFromName(image.name) ?? today() },
+  });
+}
+
+/** Vandaag als JJJJ-MM-DD (lokale tijd). */
+function today(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Een veld van de bronvermelding wijzigen (met kaders telt dat als niet-opgeslagen werk). */
+export function setSource(change: Partial<SourceFields>): void {
+  setState({
+    ...state,
+    source: { ...state.source, ...change },
+    unsaved:
+      state.unsaved || (state.image !== null && state.boxes.length > 0 && state.options.caption),
+  });
+}
+
+/** Witranden bijsnijden: van het gekozen kader, of van alle kaders. */
+export function trimBoxes(): void {
+  const now = state;
+  if (!reader || now.boxes.length === 0) return;
+  const read = reader;
+  const ids = now.sel !== null ? [now.sel] : now.boxes.map((b) => b.id);
+  let n = 0;
+  const boxes = now.boxes.map((b) => {
+    if (!ids.includes(b.id)) return b;
+    const trimmed = trimBox(read, b);
+    if (!trimmed) return b;
+    n++;
+    return trimmed;
+  });
+  if (n === 0) {
+    say({ key: 'nothingToTrim' });
+    return;
+  }
+  // Knippen in een bijgesneden kader die erbuiten vallen, gaan weg (zie commit).
+  commit(
+    { boxes },
+    { before: now, message: { key: n === 1 ? 'trimmedOne' : 'trimmedOther', values: { n } } },
+  );
 }

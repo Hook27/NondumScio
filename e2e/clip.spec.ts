@@ -201,6 +201,78 @@ test.describe('Webpagina knippen', () => {
     await expect(page.getByTestId('clip-status')).toHaveText(c.msg.cutRemoved);
   });
 
+  test('witranden bijsnijden, bronvermelding en exact A4 staand', async ({ page }) => {
+    await openScreenshot(page);
+    await page.getByTestId('clip-viewport').focus();
+    await page.keyboard.press('p');
+
+    // Een ruim kader met grijs eromheen; bijsnijden laat alleen de tekst (met kleine marge) over.
+    await dragSource(page, [20, 20], [W - 20, H - 20]);
+    await expect(boxes(page)).toHaveCount(1);
+    await page.getByRole('button', { name: c.boxes.trimOne }).click();
+    await expect(page.getByTestId('clip-status')).toHaveText(c.msg.trimmedOne);
+    const [x, y, w] = /(\d+),(\d+) · (\d+)×/
+      .exec((await boxes(page).first().textContent()) ?? '')!
+      .slice(1)
+      .map(Number) as [number, number, number];
+    // De tekst begint op x = CARD.x + 30, binnen de witte kaart; het grijs is weg.
+    expect(x).toBeGreaterThanOrEqual(CARD.x + 22);
+    expect(x).toBeLessThanOrEqual(CARD.x + 30);
+    expect(y).toBeGreaterThan(CARD.y);
+    expect(x + w).toBeLessThanOrEqual(CARD.x + CARD.w - 22);
+
+    // Bronvermelding en exact A4 staand.
+    await page.getByLabel(c.layout.ratio).selectOption({ label: c.layout.ratios.a4Portrait });
+    await page.getByLabel(c.layout.exactRatio).check();
+    await page.getByLabel(c.caption.toggle).check();
+    await page.getByLabel(c.caption.url).fill('https://www.ad.nl/binnenland/artikel');
+    await page.getByLabel(c.caption.note).fill('Dossier 12');
+    await expect(page.getByLabel(c.caption.date)).toHaveValue('2026-11-14');
+
+    const download = await downloadVia(
+      page,
+      page.getByRole('button', { name: c.preview.save, exact: true }),
+    );
+    const png = await readFile((await download.path())!);
+    const width = png.readUInt32BE(16);
+    const height = png.readUInt32BE(20);
+    expect(Math.abs(width / height - 0.7071)).toBeLessThan(0.002);
+
+    // Onderaan de lichtblauwe band van de bronvermelding, met donkere tekst erin.
+    const band = await page.evaluate(
+      async (bytes) => {
+        const bitmap = await createImageBitmap(
+          new Blob([new Uint8Array(bytes)], { type: 'image/png' }),
+        );
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(bitmap, 0, 0);
+        const W = bitmap.width;
+        const H = bitmap.height;
+        const d = ctx.getImageData(0, 0, W, H).data;
+        const isBand = (x: number, y: number) => {
+          const i = (y * W + x) * 4;
+          return d[i] === 0xe8 && d[i + 1] === 0xf1 && d[i + 2] === 0xfb;
+        };
+        // Van onder naar boven: zolang de linkerrand lichtblauw is, zit je in de band.
+        let top = H;
+        while (top > 0 && isBand(2, top - 1)) top--;
+        let ink = 0;
+        for (let y = top; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            const i = (y * W + x) * 4;
+            if (d[i]! < 100 && d[i + 1]! < 100 && d[i + 2]! < 120) ink++;
+          }
+        }
+        return { rows: H - top, ink, full: [0, W - 1].every((x) => isBand(x, H - 1)) };
+      },
+      [...png],
+    );
+    expect(band.rows).toBeGreaterThan(40);
+    expect(band.full).toBe(true);
+    expect(band.ink).toBeGreaterThan(100);
+  });
+
   test('de coördinaten van de muis laten het beeld niet verspringen', async ({ page }) => {
     // Bij elke vensterbreedte: ook waar de knoppenbalk net op één regel past (daar ging het mis).
     await openScreenshot(page);

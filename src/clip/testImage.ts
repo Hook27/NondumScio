@@ -54,3 +54,23 @@ export function lines(from: number, to: number, line = 20, space = 10): [number,
   for (let y = from; y + line <= to; y += line + space) out.push([y, y + line]);
   return out;
 }
+
+/** Een nagemaakte screenshot waarbij `paint` de kleur [r, g, b] van elke pixel geeft. */
+export function paintedImage(
+  paint: (x: number, y: number) => readonly [number, number, number],
+): PixelSource {
+  return (x, y, w, h) => {
+    const out = new Uint8ClampedArray(w * h * 4);
+    for (let r = 0; r < h; r++) {
+      for (let c = 0; c < w; c++) {
+        const [R, G, B] = paint(x + c, y + r);
+        const i = (r * w + c) * 4;
+        out[i] = R;
+        out[i + 1] = G;
+        out[i + 2] = B;
+        out[i + 3] = 255;
+      }
+    }
+    return out;
+  };
+}
