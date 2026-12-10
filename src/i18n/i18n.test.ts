@@ -42,7 +42,8 @@ describe('vertalingen', () => {
     // ("A: … · B: …"), het korte paginalabel ("p3"), de kop onder elkaar ("A · … → B · …") en bij
     // het beeld "Overlay", "B over A", de maten ("A: … px · B: … px") en in het rapport de regel per document
     // ("A: naam (pagina's, grootte)") zijn in beide talen gelijk, net als bij PDF → Platte tekst
-    // de kop van het vak met de PDF ("PDF"), en bij Splitsen op bladwijzers de kolom "#".
+    // de kop van het vak met de PDF ("PDF"), en bij Splitsen op bladwijzers de kolom "#". Bij
+    // Webpagina knippen: maten en coördinaten, "Hand", de verhoudingen 3 : 2 en 4 : 3, "px" en "WebP".
     expect(same).toEqual([
       'appName',
       'pageBar.zoom',
@@ -61,6 +62,14 @@ describe('vertalingen', () => {
       'compare.summary',
       'compare.page',
       'plainText.slot.title',
+      'clip.fileInfo',
+      'clip.tools.hand',
+      'clip.coords',
+      'clip.layout.ratios.r32',
+      'clip.layout.ratios.r43',
+      'clip.layout.px',
+      'clip.output.formats.webp',
+      'clip.preview.size',
     ]);
   });
 });

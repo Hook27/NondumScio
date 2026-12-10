@@ -16,6 +16,16 @@
   --paper: #ffffff;
   /* Treffers van het zoeken, op de witte pagina en op de donkere of lichte rand eromheen. */
   --candidate: #d97706;
+  /* Webpagina knippen: kaders en knippen liggen op de screenshot zelf, dus in beide thema's
+     dezelfde kleuren, met een donkere rand eromheen zodat ze op wit en op foto's te zien zijn. */
+  --clip-halo: #000000;
+  --clip-box: #38bdf8;
+  --clip-box-selected: #7dd3fc;
+  --clip-box-ink: #04121c;
+  --clip-cut: #fbbf24;
+  --clip-cut-selected: #ffffff;
+  --clip-cut-ink: #1a1405;
+  --clip-out: #fb7185;
   /* Slim hernoemen: een veld dat uit de database is ingevuld. */
   --known: #15803d;
   /* PDF's vergelijken, beeld: de kleuren in het plaatje van het pixelverschil (dat is in beide
@@ -3674,6 +3684,18 @@ rect.handle {
     grid-template-columns: minmax(15rem, 18rem) minmax(0, 1fr);
   }
 
+  /* Webpagina knippen: links de keuzes, rechts de screenshot. Het rechtervak scrolt niet zelf: de
+     screenshot heeft een eigen venster met schuifbalken, onder de gereedschapsbalk. */
+  .workspace.clip {
+    grid-template-columns: minmax(18rem, 22rem) minmax(0, 1fr);
+  }
+
+  .workspace.clip .workspace__view {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
   /* Elk vak is het kader voor wat erin absoluut staat (zoals tekst alleen voor schermlezers):
      anders telt de browser dat mee voor de hele pagina, en krijgt de pagina zelf een schuifbalk. */
   .workspace.triage .workspace__tools,
@@ -4298,6 +4320,456 @@ button.outline__entry:hover,
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.8rem;
   letter-spacing: 0.04em;
+}
+
+/* ---------------------------------------------------------------- Webpagina knippen */
+
+.clip-section__title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0.3rem 0 0.5rem;
+  font-size: 1rem;
+}
+
+.clip-section__subtitle {
+  margin: 0.9rem 0 0.4rem;
+  font-size: 0.95rem;
+}
+
+.clip-count {
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.clip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.6rem;
+  margin-top: 0.45rem;
+  font-size: 0.9rem;
+}
+
+.clip-row--buttons {
+  justify-content: flex-start;
+}
+
+.clip-row--indent {
+  justify-content: flex-start;
+  margin: 0.2rem 0 0 1.6rem;
+}
+
+.clip-row__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.clip-row__unit {
+  color: var(--text-muted);
+}
+
+.clip-number {
+  width: 5rem;
+  padding: 0.3rem 0.4rem;
+  color: var(--text);
+  font: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.clip-fieldset {
+  margin: 0.6rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.clip-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clip-list__item {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.15rem 0.25rem;
+  border-radius: 6px;
+}
+
+.clip-list__item.is-selected {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.clip-list__n {
+  min-width: 2.2rem;
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+}
+
+.clip-list__pick {
+  flex: 1;
+  min-width: 0;
+  padding: 0.3rem 0.4rem;
+  color: var(--text);
+  font: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  text-align: left;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.clip-list__pick:hover {
+  border-color: var(--border);
+}
+
+.clip-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.5rem;
+  margin: 0 0 0.75rem;
+}
+
+/* Naam en maat op een eigen regel, de knoppen eronder. */
+.clip-file__text {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
+.clip-file__name {
+  margin: 0;
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.clip-file__meta {
+  margin: 0;
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+}
+
+.clip-status {
+  margin: 0.5rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.clip-status--warn,
+.clip-summary__warn {
+  color: var(--warning-text);
+}
+
+.clip-summary {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+}
+
+.clip-summary p {
+  margin: 0.2rem 0;
+}
+
+.clip-thumbs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: zoom-in;
+}
+
+.clip-thumbs--empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  cursor: default;
+}
+
+.clip-thumbs canvas {
+  max-width: 100%;
+  box-shadow: var(--shadow);
+}
+
+.clip-thumbs__more {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.clip-steps {
+  max-width: 34rem;
+  margin: 1.5rem auto 0;
+  text-align: left;
+}
+
+.clip-steps__title {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+}
+
+.clip-viewer {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.clip-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0 0 0.5rem;
+}
+
+.clip-tool kbd {
+  margin-left: 0.4rem;
+  padding: 0 0.3rem;
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.clip-tool[aria-pressed='true'] kbd {
+  color: inherit;
+  border-color: currentcolor;
+}
+
+.clip-toolbar__sep {
+  width: 1px;
+  height: 1.6rem;
+  margin: 0 0.25rem;
+  background: var(--border);
+}
+
+/* De coördinaten van de muis: een label rechtsonder op het beeld, buiten de opmaak, zodat het
+   beeld niet verspringt als ze verschijnen of verdwijnen. */
+.clip-coords {
+  position: absolute;
+  right: 1.4rem;
+  bottom: 0.5rem;
+  padding: 0.1rem 0.45rem;
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.clip-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  /* Het beeld onder een schuifbalk niet laten verspringen als die verschijnt. */
+  scrollbar-gutter: stable;
+}
+
+.clip-viewport:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.clip-stage {
+  position: relative;
+  margin: 12px auto;
+  touch-action: none;
+  user-select: none;
+}
+
+.clip-stage__image,
+.clip-stage__overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  will-change: transform;
+}
+
+.clip-stage__image {
+  pointer-events: none;
+}
+
+/* Buiten de kaders: verduisterd, zodat te zien is wat meedoet. */
+.clip-shade {
+  fill: rgb(5 5 9 / 66%);
+}
+
+/* De kaders en knippen liggen op de screenshot zelf: vaste kleuren, met een donkere rand zodat ze
+   op wit en op foto's te zien zijn. */
+.clip-box__halo {
+  fill: none;
+  stroke: var(--clip-halo);
+  stroke-opacity: 0.75;
+  stroke-width: 5;
+}
+
+.clip-box__line {
+  fill: none;
+  stroke: var(--clip-box);
+  stroke-width: 2;
+}
+
+.clip-box--selected .clip-box__halo {
+  stroke-width: 6;
+}
+
+.clip-box--selected .clip-box__line {
+  stroke: var(--clip-box-selected);
+  stroke-width: 3;
+}
+
+.clip-box__tag,
+.clip-box__handle {
+  fill: var(--clip-box);
+}
+
+.clip-box__handle {
+  stroke: var(--clip-halo);
+  stroke-width: 1;
+}
+
+.clip-box__label,
+.clip-cut__label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 700;
+}
+
+.clip-box__label {
+  fill: var(--clip-box-ink);
+}
+
+.clip-cut__halo {
+  stroke: var(--clip-halo);
+  stroke-width: 5;
+}
+
+.clip-cut__line {
+  stroke: var(--clip-cut);
+  stroke-width: 2;
+  stroke-dasharray: 10 5;
+}
+
+.clip-cut__tag {
+  fill: var(--clip-cut);
+  stroke: var(--clip-halo);
+  stroke-width: 1;
+}
+
+.clip-cut--selected .clip-cut__halo {
+  stroke-width: 6;
+}
+
+.clip-cut--selected .clip-cut__line {
+  stroke: var(--clip-cut-selected);
+  stroke-width: 3;
+}
+
+.clip-cut--selected .clip-cut__tag {
+  fill: var(--clip-cut-selected);
+}
+
+.clip-cut__label {
+  fill: var(--clip-cut-ink);
+}
+
+.clip-draft {
+  fill: rgb(56 189 248 / 12%);
+  stroke: var(--clip-box);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.clip-draft--out {
+  fill: rgb(244 63 94 / 35%);
+  stroke: var(--clip-out);
+  stroke-dasharray: none;
+}
+
+.clip-preview {
+  width: min(96vw, 110rem);
+  height: 92vh;
+  padding: 0;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.clip-preview[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.clip-preview::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+
+.clip-preview__head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.clip-preview__head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.clip-preview__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 1rem;
+  background: var(--bg);
+}
+
+.clip-preview__item {
+  margin: 0 0 1.25rem;
+  text-align: center;
+}
+
+.clip-preview__item canvas {
+  max-width: 100%;
+  box-shadow: var(--shadow);
+}
+
+.clip-preview__caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

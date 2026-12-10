@@ -1,0 +1,689 @@
+import { useEffect, useId, useState } from 'preact/hooks';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { Dropzone } from '../components/Dropzone';
+import { IconButton } from '../components/Icon';
+import { useSaveDialog } from '../components/SaveDialog';
+import { useI18n } from '../i18n/LanguageContext';
+import { format } from '../i18n/format';
+import { withoutExtension } from '../lib/fileName';
+import { formatFileSize } from '../lib/format';
+import { typingIn } from '../lib/useShortcuts';
+import { downloadFile } from '../pdf/save';
+import { sizeProblem, sortedCuts } from './analysis';
+import { PreviewDialog, Summary, Thumbs } from './ClipPreview';
+import { ClipViewer, removeBox, removeCut, scrollToSource } from './ClipViewer';
+import { swapBox } from './edit';
+import { FORMATS, suggestName } from './names';
+import { encode, renderImage } from './render';
+import {
+  closeImage,
+  commit,
+  currentLayout,
+  getClipState,
+  markSaved,
+  openImage,
+  RATIOS,
+  SCALES,
+  say,
+  setOption,
+  setView,
+  useClipState,
+  type ClipImage,
+  type Message,
+} from './store';
+import type { ClipOptions, ImageFormat, Layout } from './types';
+
+/**
+ * Webpagina knippen: een artikel uit een lange screenshot van een hele webpagina (bijvoorbeeld van
+ * GoFullPage) knippen en als kolommen naast elkaar in één liggende afbeelding zetten. Overgenomen
+ * uit de losse pagina-knipper.html: kaders om het artikel, stroken weglaten, knippen op witregels,
+ * voorbeeld en opslaan. Links de keuzes, rechts de screenshot met het gereedschap.
+ */
+export function ClipTool() {
+  const { t } = useI18n();
+  const s = useClipState();
+  const [ask, saveDialog] = useSaveDialog();
+  const [preview, setPreview] = useState(false);
+  const layout = s.image ? currentLayout(s) : null;
+
+  // Plakken (Ctrl+V) van een screenshot uit het klembord, behalve in een tekstveld.
+  useEffect(() => {
+    const paste = (event: ClipboardEvent) => {
+      if (typingIn(document.activeElement)) return;
+      const item = [...(event.clipboardData?.items ?? [])].find((i) => i.type.startsWith('image/'));
+      const file = item?.getAsFile();
+      if (file) {
+        event.preventDefault();
+        void openImage(file);
+      }
+    };
+    // Het doel onthouden: opruimen kan na het einde van een test vallen, als `document` al weg is.
+    const target = document;
+    target.addEventListener('paste', paste);
+    return () => target.removeEventListener('paste', paste);
+  }, []);
+
+  /** Eerst het naamvenster, dan de afbeeldingen (met een volgnummer als het er meer zijn). */
+  const save = (indices?: number[]) => {
+    const now = getClipState();
+    const current = now.image ? currentLayout(now) : null;
+    if (!now.image || !current) return;
+    const which = indices ?? current.imgs.map((_, i) => i);
+    const total = current.imgs.length;
+    const { extension } = FORMATS[now.options.format];
+    const base = suggestName(now.image.name, t.clip.save.fallback);
+    const single = which.length === 1 && total > 1;
+    ask({
+      title:
+        which.length > 1 ? format(t.clip.save.titleMany, { n: which.length }) : t.clip.save.title,
+      suggestion:
+        (single ? format(t.clip.save.part, { name: base, n: which[0]! + 1, total }) : base) +
+        extension,
+      extension,
+      onConfirm: (fileName) => {
+        const name = withoutExtension(fileName, extension);
+        void saveImages(now.image!, current, now.options, which, (gi) =>
+          total > 1 && !single
+            ? `${format(t.clip.save.part, { name, n: gi + 1, total })}${extension}`
+            : `${name}${extension}`,
+        );
+      },
+    });
+  };
+
+  return (
+    <section class="workspace clip" aria-label={t.clip.toolbar}>
+      <div class="workspace__tools">
+        {s.image && <FileBar image={s.image} />}
+        {s.image && <BoxesPanel />}
+        <LayoutPanel layout={layout} />
+        <OutputPanel />
+        {s.image && (
+          <section class="compare-settings clip-section" aria-labelledby="clip-preview-heading">
+            <h3 id="clip-preview-heading" class="clip-section__title">
+              {t.clip.preview.title}
+            </h3>
+            <Thumbs image={s.image} layout={layout} onOpen={() => setPreview(true)} />
+            {layout && <Summary layout={layout} options={s.options} />}
+            <div class="clip-row clip-row--buttons">
+              <button
+                type="button"
+                class="button button--secondary"
+                disabled={!layout}
+                onClick={() => setPreview(true)}
+              >
+                {t.clip.preview.open}
+              </button>
+              <button type="button" class="button" disabled={!layout} onClick={() => save()}>
+                {t.clip.preview.save}
+              </button>
+            </div>
+          </section>
+        )}
+        <Status message={s.message} />
+      </div>
+      <div
+        class="workspace__view clip-view"
+        onDragOver={(event) => {
+          if (s.image) event.preventDefault();
+        }}
+        onDrop={(event) => {
+          if (!s.image) return;
+          event.preventDefault();
+          const file = [...(event.dataTransfer?.files ?? [])][0];
+          if (file) void openImage(file);
+        }}
+      >
+        {s.image ? <ClipViewer image={s.image} onSave={() => save()} /> : <Empty />}
+      </div>
+      {preview && s.image && layout && (
+        <PreviewDialog
+          image={s.image}
+          layout={layout}
+          options={s.options}
+          onSave={(indices) => save(indices)}
+          onClose={() => setPreview(false)}
+        />
+      )}
+      {saveDialog}
+    </section>
+  );
+}
+
+/** Maakt de afbeeldingen een voor een en biedt ze aan als download. */
+async function saveImages(
+  image: ClipImage,
+  layout: Layout,
+  options: ClipOptions,
+  which: number[],
+  nameOf: (index: number) => string,
+): Promise<void> {
+  say({ key: 'saving' });
+  // Even de melding laten tekenen voordat het zware werk begint.
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  for (const gi of which) {
+    const im = layout.imgs[gi]!;
+    const problem = sizeProblem(
+      Math.round(im.w * options.scale),
+      Math.round(im.h * options.scale),
+      options.format,
+    );
+    if (problem) {
+      say({ key: 'tooBig', values: { n: gi + 1, why: problem }, warn: true });
+      return;
+    }
+    const canvas = renderImage(image.el, layout, gi, options.scale);
+    if (!canvas) {
+      say({ key: 'renderFailed', warn: true });
+      return;
+    }
+    const blob = await encode(canvas, options.format, options.quality);
+    canvas.width = 0;
+    canvas.height = 0;
+    if (!blob) {
+      say({ key: 'encodeFailed', warn: true });
+      return;
+    }
+    const last = nameOf(gi);
+    downloadFile(blob, last, FORMATS[options.format].mime);
+    say({ key: 'saved', values: { name: last, size: blob.size } });
+    // Meerdere downloads vlak na elkaar: even tijd ertussen, anders slaat de browser er een over.
+    if (which.length > 1) await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  if (which.length > 1) say({ key: 'savedMany', values: { n: which.length } });
+  if (which.length === layout.imgs.length) markSaved();
+}
+
+/** De melding onderaan: wat er net gebeurd is, of wat er misging. */
+function Status({ message }: { message: Message }) {
+  const { t, language } = useI18n();
+  const values = { ...message.values };
+  if (typeof values.size === 'number') values.size = formatFileSize(values.size, language);
+  if (message.key === 'tooBig' && typeof values.why === 'string')
+    values.why = t.clip.preview.why[values.why as 'side' | 'area' | 'webp'];
+  return (
+    <p
+      class={message.warn ? 'clip-status clip-status--warn' : 'clip-status'}
+      role="status"
+      data-testid="clip-status"
+    >
+      {format(t.clip.msg[message.key], values)}
+    </p>
+  );
+}
+
+/** Zonder screenshot: het sleepvak en de vier stappen. */
+function Empty() {
+  const { t } = useI18n();
+  const c = t.clip;
+  return (
+    <Dropzone
+      title={c.dropTitle}
+      dropTitle={c.dropActive}
+      hint={c.dropHint}
+      inputId="clip-file"
+      accept="image/*"
+      chooseLabel={c.choose}
+      onFiles={(files) => void openImage(files[0]!)}
+    >
+      <div class="clip-steps">
+        <h3 class="clip-steps__title">{c.stepsTitle}</h3>
+        <ol>
+          <li>{c.step1}</li>
+          <li>{c.step2}</li>
+          <li>{c.step3}</li>
+          <li>{c.step4}</li>
+        </ol>
+      </div>
+    </Dropzone>
+  );
+}
+
+/** Naam en maat van de screenshot, een andere openen, en sluiten (met een vraag als er werk is). */
+function FileBar({ image }: { image: ClipImage }) {
+  const { t, language } = useI18n();
+  const c = t.clip;
+  const { boxes } = useClipState();
+  const [asking, setAsking] = useState(false);
+  const inputId = useId();
+  return (
+    <div class="document-bar clip-file">
+      <div class="clip-file__text">
+        <p class="clip-file__name" data-tip={image.name}>
+          {image.name}
+        </p>
+        <p class="clip-file__meta">
+          {format(c.fileInfo, {
+            w: image.W,
+            h: image.H,
+            size: formatFileSize(image.size, language),
+          })}
+        </p>
+      </div>
+      <input
+        id={inputId}
+        class="visually-hidden"
+        type="file"
+        accept="image/*"
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          if (file) void openImage(file);
+          event.currentTarget.value = '';
+        }}
+      />
+      <label for={inputId} class="button button--secondary">
+        {c.open}
+      </label>
+      <IconButton
+        icon="close"
+        label={c.close}
+        onClick={() => (boxes.length > 0 ? setAsking(true) : closeImage())}
+      />
+      {asking && (
+        <ConfirmDialog
+          title={c.closeAsk.title}
+          text={c.closeAsk.text}
+          cancel={c.closeAsk.cancel}
+          confirm={c.closeAsk.confirm}
+          onCancel={() => setAsking(false)}
+          onConfirm={() => {
+            setAsking(false);
+            closeImage();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** De kaders in plakvolgorde: kiezen, omhoog, omlaag, weghalen. */
+function BoxesPanel() {
+  const { t } = useI18n();
+  const b = t.clip.boxes;
+  const s = useClipState();
+  return (
+    <section class="compare-settings clip-section" aria-labelledby="clip-boxes-heading">
+      <h3 id="clip-boxes-heading" class="clip-section__title">
+        {b.title} <span class="clip-count">{s.boxes.length}</span>
+      </h3>
+      {s.boxes.length === 0 ? (
+        <p class="compare-settings__hint">{b.empty}</p>
+      ) : (
+        <ol class="clip-list" aria-label={b.list}>
+          {s.boxes.map((box, i) => (
+            <li
+              key={box.id}
+              class={box.id === s.sel ? 'clip-list__item is-selected' : 'clip-list__item'}
+            >
+              <span class="clip-list__n">#{i + 1}</span>
+              <button
+                type="button"
+                class="clip-list__pick"
+                aria-pressed={box.id === s.sel}
+                onClick={() => {
+                  setView({ sel: box.id, selCut: null, tool: 'box' });
+                  scrollToSource(box);
+                }}
+              >
+                {/* De naam voor een schermlezer bevat de zichtbare tekst (WCAG 2.5.3). */}
+                <span class="visually-hidden">{format(b.select, { n: i + 1 })}: </span>
+                {`${box.x},${box.y} · ${box.w}×${box.h}`}
+              </button>
+              <IconButton
+                icon="arrowUp"
+                label={format(b.up, { n: i + 1 })}
+                disabled={i === 0}
+                onClick={() => moveInList(i, -1)}
+              />
+              <IconButton
+                icon="arrowDown"
+                label={format(b.down, { n: i + 1 })}
+                disabled={i === s.boxes.length - 1}
+                onClick={() => moveInList(i, 1)}
+              />
+              <IconButton
+                icon="close"
+                label={format(b.remove, { n: i + 1 })}
+                onClick={() => removeBox(box.id)}
+              />
+            </li>
+          ))}
+        </ol>
+      )}
+      <div class="clip-row clip-row--buttons">
+        <button
+          type="button"
+          class="button button--secondary"
+          disabled={s.boxes.length === 0}
+          onClick={() =>
+            commit(
+              { boxes: [], cuts: [], sel: null, selCut: null, autoCuts: true },
+              { before: getClipState(), message: { key: 'boxesCleared' } },
+            )
+          }
+        >
+          {b.clear}
+        </button>
+      </div>
+      <p class="compare-settings__hint">{b.hint}</p>
+    </section>
+  );
+}
+
+function moveInList(index: number, step: -1 | 1) {
+  const now = getClipState();
+  commit(
+    { boxes: swapBox(now.boxes, index, step) },
+    { before: now, message: { key: 'boxMoved', values: { n: index + step + 1 } } },
+  );
+}
+
+/** Een getal tussen `min` en `max`; een leeg of ongeldig veld verandert niets. */
+function NumberField({
+  label,
+  value,
+  min,
+  max,
+  disabled,
+  unit,
+  onValue,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  disabled?: boolean;
+  unit?: string;
+  onValue: (value: number) => void;
+}) {
+  const id = useId();
+  return (
+    <div class="clip-row">
+      <label for={id}>{label}</label>
+      <span class="clip-row__field">
+        <input
+          id={id}
+          class="clip-number"
+          type="number"
+          min={min}
+          max={max}
+          value={value}
+          disabled={disabled}
+          onInput={(event) => {
+            const v = parseFloat(event.currentTarget.value);
+            if (Number.isFinite(v)) onValue(Math.max(min, Math.min(max, v)));
+          }}
+        />
+        {unit && <span class="clip-row__unit">{unit}</span>}
+      </span>
+    </div>
+  );
+}
+
+function Check({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label class="compare-settings__check">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.currentTarget.checked)}
+      />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+/** Indeling: automatisch knippen, verhouding, kolommen, één of meer afbeeldingen, witruimtes. */
+function LayoutPanel({ layout }: { layout: Layout | null }) {
+  const { t } = useI18n();
+  const l = t.clip.layout;
+  const s = useClipState();
+  const o = s.options;
+  const ratioId = useId();
+  const perImgId = useId();
+  const ratioKey = RATIOS.find((r) => r.value === o.ratio)?.key ?? 'a4Landscape';
+  return (
+    <section class="compare-settings clip-section" aria-labelledby="clip-layout-heading">
+      <h3 id="clip-layout-heading" class="clip-section__title">
+        {l.title}
+      </h3>
+      <Check
+        label={l.auto}
+        checked={s.autoCuts}
+        onChange={(checked) => commit({ autoCuts: checked }, { before: getClipState() })}
+      />
+      <div class="clip-row">
+        <label for={ratioId}>{l.ratio}</label>
+        <select
+          id={ratioId}
+          class="convert__select"
+          value={ratioKey}
+          onChange={(event) => {
+            const ratio = RATIOS.find((r) => r.key === event.currentTarget.value);
+            if (ratio) setOption('ratio', ratio.value);
+          }}
+        >
+          {RATIOS.map((r) => (
+            <option key={r.key} value={r.key}>
+              {l.ratios[r.key]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <NumberField
+        label={l.cols}
+        value={o.colsAuto && layout ? layout.cols.length : o.cols}
+        min={1}
+        max={60}
+        disabled={o.colsAuto}
+        onValue={(v) => setOption('cols', v)}
+      />
+      <Check
+        label={l.colsAuto}
+        checked={o.colsAuto}
+        onChange={(checked) => setOption('colsAuto', checked)}
+      />
+      <fieldset class="clip-fieldset">
+        <legend class="compare-settings__label">{l.output}</legend>
+        <label class="compare-settings__check">
+          <input
+            type="radio"
+            name="clip-mode"
+            checked={o.mode === 'one'}
+            onChange={() => setOption('mode', 'one')}
+          />
+          <span>{l.one}</span>
+        </label>
+        <label class="compare-settings__check">
+          <input
+            type="radio"
+            name="clip-mode"
+            checked={o.mode === 'many'}
+            onChange={() => setOption('mode', 'many')}
+          />
+          <span>{l.many}</span>
+        </label>
+        <div class="clip-row clip-row--indent">
+          <label for={perImgId} class="visually-hidden">
+            {l.perImgLabel}
+          </label>
+          <span class="clip-row__field">
+            <input
+              id={perImgId}
+              class="clip-number"
+              type="number"
+              min={1}
+              max={20}
+              value={o.perImg}
+              disabled={o.mode !== 'many'}
+              onInput={(event) => {
+                const v = parseFloat(event.currentTarget.value);
+                if (Number.isFinite(v)) setOption('perImg', Math.max(1, Math.min(20, v)));
+              }}
+            />
+            <span class="clip-row__unit">{l.perImg}</span>
+          </span>
+        </div>
+      </fieldset>
+      <NumberField
+        label={l.gapCol}
+        value={o.gapCol}
+        min={0}
+        max={500}
+        unit={l.px}
+        onValue={(v) => setOption('gapCol', v)}
+      />
+      <NumberField
+        label={l.margin}
+        value={o.margin}
+        min={0}
+        max={500}
+        unit={l.px}
+        onValue={(v) => setOption('margin', v)}
+      />
+      <NumberField
+        label={l.gapBox}
+        value={o.gapBox}
+        min={0}
+        max={500}
+        unit={l.px}
+        onValue={(v) => setOption('gapBox', v)}
+      />
+      <Check label={l.snap} checked={o.snap} onChange={(checked) => setOption('snap', checked)} />
+      <Check
+        label={l.trimTop}
+        checked={o.trimTop}
+        onChange={(checked) => setOption('trimTop', checked)}
+      />
+      {s.image && <CutsList />}
+    </section>
+  );
+}
+
+/** De knippen in volgorde: kiezen of weghalen, en opnieuw automatisch berekenen. */
+function CutsList() {
+  const { t } = useI18n();
+  const c = t.clip.cuts;
+  const s = useClipState();
+  const cuts = sortedCuts(s.boxes, s.cuts);
+  const index = new Map(s.boxes.map((b, i) => [b.id, i]));
+  return (
+    <>
+      <h4 class="clip-section__subtitle">
+        {c.title}{' '}
+        <span class="clip-count">
+          {cuts.length}
+          {s.boxes.length > 0 && ` · ${s.autoCuts ? c.auto : c.manual}`}
+        </span>
+      </h4>
+      {cuts.length === 0 ? (
+        <p class="compare-settings__hint">{s.boxes.length > 0 ? c.none : '—'}</p>
+      ) : (
+        <ol class="clip-list" aria-label={c.list}>
+          {cuts.map((cut, i) => (
+            <li
+              key={cut.id}
+              class={cut.id === s.selCut ? 'clip-list__item is-selected' : 'clip-list__item'}
+            >
+              <span class="clip-list__n">✂{i + 1}</span>
+              <button
+                type="button"
+                class="clip-list__pick"
+                aria-pressed={cut.id === s.selCut}
+                onClick={() => {
+                  setView({ selCut: cut.id, sel: null });
+                  const box = s.boxes.find((b) => b.id === cut.b);
+                  if (box) scrollToSource({ x: box.x, y: cut.sy - 50, w: box.w, h: 100 });
+                }}
+              >
+                <span class="visually-hidden">{format(c.select, { n: i + 1 })}: </span>
+                {format(c.item, { box: (index.get(cut.b) ?? 0) + 1, y: cut.sy })}
+              </button>
+              <IconButton
+                icon="close"
+                label={format(c.remove, { n: i + 1 })}
+                onClick={() => removeCut(cut.id)}
+              />
+            </li>
+          ))}
+        </ol>
+      )}
+      <div class="clip-row clip-row--buttons">
+        <button
+          type="button"
+          class="button button--secondary"
+          disabled={s.boxes.length === 0}
+          onClick={() =>
+            commit({ autoCuts: true }, { before: getClipState(), message: { key: 'recalculated' } })
+          }
+        >
+          {c.recalc}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** Uitvoer: formaat, kwaliteit (niet bij PNG) en schaal. */
+function OutputPanel() {
+  const { t } = useI18n();
+  const out = t.clip.output;
+  const { options: o } = useClipState();
+  const formatId = useId();
+  const scaleId = useId();
+  return (
+    <section class="compare-settings clip-section" aria-labelledby="clip-output-heading">
+      <h3 id="clip-output-heading" class="clip-section__title">
+        {out.title}
+      </h3>
+      <div class="clip-row">
+        <label for={formatId}>{out.format}</label>
+        <select
+          id={formatId}
+          class="convert__select"
+          value={o.format}
+          onChange={(event) => setOption('format', event.currentTarget.value as ImageFormat)}
+        >
+          {(Object.keys(FORMATS) as ImageFormat[]).map((f) => (
+            <option key={f} value={f}>
+              {out.formats[f]}
+            </option>
+          ))}
+        </select>
+      </div>
+      {o.format !== 'png' && (
+        <NumberField
+          label={out.quality}
+          value={o.quality}
+          min={40}
+          max={100}
+          unit="%"
+          onValue={(v) => setOption('quality', v)}
+        />
+      )}
+      <div class="clip-row">
+        <label for={scaleId}>{out.scale}</label>
+        <select
+          id={scaleId}
+          class="convert__select"
+          value={String(o.scale)}
+          onChange={(event) => setOption('scale', Number(event.currentTarget.value))}
+        >
+          {SCALES.map((scale) => (
+            <option key={scale} value={String(scale)}>
+              {`${Math.round(scale * 100)} %`}
+            </option>
+          ))}
+        </select>
+      </div>
+    </section>
+  );
+}
