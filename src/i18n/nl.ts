@@ -1442,6 +1442,8 @@ export const nl = {
       ocrLoading: 'Tekstherkenning laden… {p} %',
       recognizing: 'Tekst herkennen… pagina {n} van {total}',
       stopped: 'Gestopt; er is niets opgeslagen.',
+      stoppedPartOne: 'Gestopt: 1 van de {total} afbeeldingen is al opgeslagen.',
+      stoppedPart: 'Gestopt: {n} van de {total} afbeeldingen zijn al opgeslagen.',
       ocrFailed: 'De tekstherkenning lukte niet; er is niets opgeslagen.',
       savedMany: '{n} afbeeldingen opgeslagen.',
       tooBig:

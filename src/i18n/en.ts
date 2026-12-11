@@ -1422,6 +1422,8 @@ export const en: Messages = {
       ocrLoading: 'Loading text recognition… {p} %',
       recognizing: 'Recognizing text… page {n} of {total}',
       stopped: 'Stopped; nothing was saved.',
+      stoppedPartOne: 'Stopped: 1 of the {total} images was already saved.',
+      stoppedPart: 'Stopped: {n} of the {total} images were already saved.',
       ocrFailed: 'Text recognition failed; nothing was saved.',
       savedMany: '{n} images saved.',
       tooBig: 'Image {n} is too large ({why}). Choose a smaller scale or several images.',
