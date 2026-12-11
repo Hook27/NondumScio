@@ -108,6 +108,7 @@ export const DEFAULT_OPTIONS: ClipOptions = {
   exactRatio: false,
   caption: false,
   captionFileName: false,
+  ocr: false,
   format: 'png',
   quality: 90,
   scale: 1,

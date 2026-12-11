@@ -103,7 +103,7 @@ describe('projectbestand', () => {
   it('PDF: voor de losse tool staat er PNG, met een eigen sleutel voor de app', () => {
     const project = makeProject(
       { boxes: [], cuts: [], autoCuts: true },
-      { ...DEFAULT_OPTIONS, format: 'pdf' },
+      { ...DEFAULT_OPTIONS, format: 'pdf', ocr: true },
       { url: '', date: '', note: '' },
       IMAGE,
       new Date(0),
@@ -111,6 +111,8 @@ describe('projectbestand', () => {
     expect(project.opts.fmt).toBe('png');
     expect(project.opts.pdf).toBe(true);
     expect(optionsFromProject(project.opts).format).toBe('pdf');
+    expect(project.opts.ocr).toBe(true);
+    expect(optionsFromProject(project.opts).ocr).toBe(true);
     // Zonder die sleutel (zoals de losse tool opslaat): gewoon PNG.
     expect(optionsFromProject({ ...project.opts, pdf: undefined }).format).toBe('png');
   });

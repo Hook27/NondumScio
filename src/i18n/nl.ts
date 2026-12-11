@@ -1328,7 +1328,10 @@ export const nl = {
         pdf: 'PDF (A4, om te printen)',
       },
       pdfHint:
-        'Eén PDF met een A4-pagina per afbeelding, staand of liggend naar de afbeelding. Het beeld gaat er scherp (als PNG) in; de tekst is niet te selecteren.',
+        'Eén PDF met een A4-pagina per afbeelding, staand of liggend naar de afbeelding. Het beeld gaat er scherp (als PNG) in. Zonder tekstherkenning is de tekst niet te selecteren.',
+      ocr: 'Tekst herkennen (OCR), zodat je in de PDF kunt zoeken en tekst kunt kopiëren',
+      ocrHint:
+        'De tekst wordt in je browser herkend (Nederlands en Engels) en onzichtbaar over het beeld gezet; het beeld blijft hetzelfde. Dit duurt per pagina een paar seconden; de eerste keer wordt de herkenning geladen. Herkende tekst kan fouten bevatten.',
       quality: 'Kwaliteit (JPEG en WebP)',
       scale: 'Schaal',
     },
@@ -1389,6 +1392,7 @@ export const nl = {
       alt: 'Voorbeeld van afbeelding {n}',
       save: 'Opslaan',
       saveImage: 'Afbeelding {n} opslaan',
+      stop: 'Stoppen',
       saveAll: 'Alles opslaan',
       close: 'Sluiten',
     },
@@ -1422,6 +1426,10 @@ export const nl = {
       saving: 'Afbeelding maken…',
       saved: 'Opgeslagen: {name} ({size}).',
       savedPdf: 'Opgeslagen: {name} ({size}, pagina’s: {n}).',
+      ocrLoading: 'Tekstherkenning laden… {p} %',
+      recognizing: 'Tekst herkennen… pagina {n} van {total}',
+      stopped: 'Gestopt; er is niets opgeslagen.',
+      ocrFailed: 'De tekstherkenning lukte niet; er is niets opgeslagen.',
       savedMany: '{n} afbeeldingen opgeslagen.',
       tooBig:
         'Afbeelding {n} is te groot ({why}). Kies een kleinere schaal of meerdere afbeeldingen.',

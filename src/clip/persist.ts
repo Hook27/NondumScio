@@ -43,6 +43,7 @@ export function saveOptions(options: ClipOptions, storage: KeyedStorage | null):
     trimTop: o.trimTop,
     fmt: o.format === 'pdf' ? 'png' : o.format,
     pdf: o.format === 'pdf',
+    ocr: o.ocr,
     q: o.quality,
     scale: String(o.scale),
     caption: o.caption,

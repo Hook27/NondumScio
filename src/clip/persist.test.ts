@@ -39,6 +39,7 @@ describe('keuzes onthouden', () => {
       mode: 'many' as const,
       caption: true,
       format: 'pdf' as const,
+      ocr: true,
     };
     expect(saveOptions(options, storage)).toBe(true);
     expect(loadOptions(DEFAULT_OPTIONS, storage)).toEqual(options);
