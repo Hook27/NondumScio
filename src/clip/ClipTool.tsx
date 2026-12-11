@@ -56,7 +56,7 @@ export function ClipTool() {
   const s = useClipState();
   const [ask, saveDialog] = useSaveDialog();
   const [preview, setPreview] = useState(false);
-  // Tijdens het maken van een PDF met tekstherkenning: om te kunnen stoppen.
+  // Tijdens het opslaan (afbeeldingen of een PDF): om te kunnen stoppen.
   const [stopper, setStopper] = useState<AbortController | null>(null);
   const caption = useCaption();
   const layout = s.image ? currentLayout(s, caption) : null;
@@ -80,6 +80,9 @@ export function ClipTool() {
 
   /** Eerst het naamvenster, dan de afbeeldingen (met een volgnummer als het er meer zijn). */
   const save = (indices?: number[]) => {
+    // Niet twee keer tegelijk: de knop Opslaan is dan grijs, en dit geldt ook voor Ctrl+S en het
+    // grote voorbeeld.
+    if (stopper) return;
     const now = getClipState();
     const current = now.image ? currentLayout(now, caption) : null;
     if (!now.image || !current) return;
@@ -119,11 +122,22 @@ export function ClipTool() {
           return;
         }
         const name = withoutExtension(fileName, extension);
-        void saveImages(now.image!, current, now.options, which, (gi) =>
-          total > 1 && !single
-            ? `${format(t.clip.save.part, { name, n: gi + 1, total })}${extension}`
-            : `${name}${extension}`,
-        );
+        const controller = new AbortController();
+        // Bij meer dan één afbeelding het grote voorbeeld dicht, zodat Stoppen bereikbaar is; wie
+        // daar één afbeelding opslaat, kan er daarna nog een kiezen.
+        if (which.length > 1) setPreview(false);
+        setStopper(controller);
+        void saveImages(
+          now.image!,
+          current,
+          now.options,
+          which,
+          (gi) =>
+            total > 1 && !single
+              ? `${format(t.clip.save.part, { name, n: gi + 1, total })}${extension}`
+              : `${name}${extension}`,
+          controller.signal,
+        ).finally(() => setStopper(null));
       },
     });
   };
@@ -144,11 +158,6 @@ export function ClipTool() {
         say({ key: 'projectSaved', values: { name: fileName } });
       },
     });
-  };
-
-  // Ctrl+S doet niets zolang er nog een PDF wordt gemaakt, net als de knop Opslaan.
-  const saveByKey = () => {
-    if (!stopper) save();
   };
 
   return (
@@ -226,7 +235,7 @@ export function ClipTool() {
           void openFiles([...(event.dataTransfer?.files ?? [])]);
         }}
       >
-        {s.image ? <ClipViewer image={s.image} onSave={saveByKey} /> : <Empty />}
+        {s.image ? <ClipViewer image={s.image} onSave={() => save()} /> : <Empty />}
       </div>
       {s.mismatch && <MismatchDialog />}
       {preview && s.image && layout && (
@@ -243,45 +252,69 @@ export function ClipTool() {
   );
 }
 
-/** Maakt de afbeeldingen een voor een en biedt ze aan als download. */
+/**
+ * Maakt de afbeeldingen een voor een en biedt ze aan als download. Na Stoppen komt er geen download
+ * meer bij, ook niet van de afbeelding die op dat moment gemaakt wordt; wat al gedownload is, blijft.
+ */
 async function saveImages(
   image: ClipImage,
   layout: Layout,
   options: ClipOptions,
   which: number[],
   nameOf: (index: number) => string,
+  signal: AbortSignal,
 ): Promise<void> {
   say({ key: 'saving' });
-  // Even de melding laten tekenen voordat het zware werk begint.
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  for (const gi of which) {
-    const im = layout.imgs[gi]!;
-    const problem = sizeProblem(
-      Math.round(im.w * options.scale),
-      Math.round(im.h * options.scale),
-      options.format,
+  let done = 0;
+  try {
+    // Even de melding laten tekenen voordat het zware werk begint.
+    await unlessAborted(new Promise((resolve) => setTimeout(resolve, 30)), signal);
+    for (const gi of which) {
+      signal.throwIfAborted();
+      const im = layout.imgs[gi]!;
+      const problem = sizeProblem(
+        Math.round(im.w * options.scale),
+        Math.round(im.h * options.scale),
+        options.format,
+      );
+      if (problem) {
+        say({ key: 'tooBig', values: { n: gi + 1, why: problem }, warn: true });
+        return;
+      }
+      const canvas = renderImage(image.el, layout, gi, options.scale);
+      if (!canvas) {
+        say({ key: 'renderFailed', warn: true });
+        return;
+      }
+      const encoding = encode(canvas, options.format, options.quality);
+      // Ook na Stoppen het canvas vrijgeven, zodra het klaar is.
+      const free = () => {
+        canvas.width = 0;
+        canvas.height = 0;
+      };
+      void encoding.then(free, free);
+      const blob = await unlessAborted(encoding, signal);
+      if (!blob) {
+        say({ key: 'encodeFailed', warn: true });
+        return;
+      }
+      const last = nameOf(gi);
+      downloadFile(blob, last, FORMATS[options.format].mime);
+      done++;
+      say({ key: 'saved', values: { name: last, size: blob.size } });
+      // Meerdere downloads vlak na elkaar: even tijd ertussen, anders slaat de browser er een over.
+      if (which.length > 1)
+        await unlessAborted(new Promise((resolve) => setTimeout(resolve, 400)), signal);
+    }
+  } catch (error) {
+    if (!signal.aborted) throw error;
+    const total = which.length;
+    say(
+      done === 0
+        ? { key: 'stopped' }
+        : { key: done === 1 ? 'stoppedPartOne' : 'stoppedPart', values: { n: done, total } },
     );
-    if (problem) {
-      say({ key: 'tooBig', values: { n: gi + 1, why: problem }, warn: true });
-      return;
-    }
-    const canvas = renderImage(image.el, layout, gi, options.scale);
-    if (!canvas) {
-      say({ key: 'renderFailed', warn: true });
-      return;
-    }
-    const blob = await encode(canvas, options.format, options.quality);
-    canvas.width = 0;
-    canvas.height = 0;
-    if (!blob) {
-      say({ key: 'encodeFailed', warn: true });
-      return;
-    }
-    const last = nameOf(gi);
-    downloadFile(blob, last, FORMATS[options.format].mime);
-    say({ key: 'saved', values: { name: last, size: blob.size } });
-    // Meerdere downloads vlak na elkaar: even tijd ertussen, anders slaat de browser er een over.
-    if (which.length > 1) await new Promise((resolve) => setTimeout(resolve, 400));
+    return;
   }
   if (which.length > 1) say({ key: 'savedMany', values: { n: which.length } });
   if (which.length === layout.imgs.length) markSaved();

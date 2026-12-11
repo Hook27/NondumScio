@@ -544,6 +544,73 @@ test.describe('Webpagina knippen', () => {
     expect(downloaded).toBe(false);
   });
 
+  /** Een lang artikel als veel losse PNG's (één kolom per afbeelding), met vertraagd opslaan. */
+  async function manyImages(page: Page) {
+    await openScreenshot(page);
+    await page.getByTestId('clip-viewport').focus();
+    await page.keyboard.press('p');
+    await dragSource(
+      page,
+      [CARD.x - 20, CARD.y - 20],
+      [CARD.x + CARD.w + 20, CARD.y + CARD.h + 20],
+    );
+    await expect(boxes(page)).toHaveCount(1);
+    await page.getByLabel(c.layout.many).check();
+    await page.getByLabel(c.layout.perImgLabel).fill('1');
+    await expect(page.getByTestId('clip-size')).not.toHaveCount(1);
+    // Het maken van elke afbeelding duurt hier even, zodat er tijd is om te stoppen.
+    await page.evaluate(() => {
+      const toBlob = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (...args) {
+        setTimeout(() => toBlob.apply(this, args), 1500);
+      };
+    });
+    const downloads: string[] = [];
+    page.on('download', (download) => downloads.push(download.suggestedFilename()));
+    return downloads;
+  }
+
+  test('afbeeldingen: stoppen na de eerste, de rest wordt niet meer opgeslagen', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const downloads = await manyImages(page);
+    const total = await page.getByTestId('clip-size').count();
+    // Via Alles opslaan in het grote voorbeeld: dat gaat dicht, zodat Stoppen bereikbaar is.
+    await page.getByRole('button', { name: c.preview.open, exact: true }).click();
+    const preview = page.getByRole('dialog', { name: c.preview.title });
+    await preview.getByRole('button', { name: c.preview.saveAll }).click();
+    const first = page.waitForEvent('download');
+    // Het naamvenster komt boven het grote voorbeeld.
+    await page.getByRole('dialog').getByRole('button', { name: nl.saveDialog.download }).click();
+    await expect(preview).toBeHidden();
+    const stop = page.getByRole('button', { name: c.preview.stop });
+    await expect(stop).toBeVisible();
+    await expect(page.getByRole('button', { name: c.preview.save, exact: true })).toBeDisabled();
+    await first;
+    await stop.click();
+    await expect(stop).toBeHidden(SLOW);
+    await expect(page.getByTestId('clip-status')).toHaveText(
+      c.msg.stoppedPartOne.replace('{total}', String(total)),
+    );
+    // Ook later komt er niets meer bij.
+    await page.waitForTimeout(2500);
+    expect(downloads).toHaveLength(1);
+    await expect(page.getByRole('button', { name: c.preview.save, exact: true })).toBeEnabled();
+  });
+
+  test('afbeeldingen: stoppen voor de eerste slaat niets op', async ({ page }) => {
+    const downloads = await manyImages(page);
+    await page.getByRole('button', { name: c.preview.save, exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: nl.saveDialog.download }).click();
+    const stop = page.getByRole('button', { name: c.preview.stop });
+    await stop.click();
+    await expect(stop).toBeHidden(SLOW);
+    await expect(page.getByTestId('clip-status')).toHaveText(c.msg.stopped);
+    await page.waitForTimeout(2000);
+    expect(downloads).toHaveLength(0);
+  });
+
   test('de coördinaten van de muis laten het beeld niet verspringen', async ({ page }) => {
     // 91 vensterbreedtes: los duurt dit 20 à 25 s, in een volle run soms meer dan de standaard 30 s.
     test.setTimeout(60_000);
