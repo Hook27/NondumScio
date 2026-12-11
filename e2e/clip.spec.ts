@@ -596,7 +596,9 @@ test.describe('Webpagina knippen', () => {
     await expect(status).toBeInViewport({ ratio: 1 });
   });
 
-  test('met Tab door het linkervak: geen veld verdwijnt achter de melding', async ({ page }) => {
+  test('met Tab door het linkervak: geen veld verdwijnt achter de knoppen en de melding', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1600, height: 900 });
     await openScreenshot(page);
     const pane = page.locator('.workspace__tools');
@@ -611,8 +613,11 @@ test.describe('Webpagina knippen', () => {
         const focused = document.activeElement as HTMLElement | null;
         const pane = document.querySelector('.workspace__tools')!;
         if (!focused || !pane.contains(focused)) return null;
+        // De balk onderaan zelf (Groot voorbeeld, Opslaan) mag focus krijgen.
+        const footer = document.querySelector('.clip-footer')!;
+        if (footer.contains(focused)) return '';
         const f = focused.getBoundingClientRect();
-        const s = document.querySelector('[data-testid="clip-status"]')!.getBoundingClientRect();
+        const s = footer.getBoundingClientRect();
         return f.bottom > s.top + 1 && f.top < s.bottom ? focused.outerHTML.slice(0, 80) : '';
       });
       if (hidden === null) continue;
@@ -652,6 +657,79 @@ test.describe('Webpagina knippen', () => {
     await quality.press('Backspace');
     await quality.press('Enter');
     await expect(quality).toHaveValue('40');
+  });
+
+  test('Opslaan en Groot voorbeeld blijven onderaan in beeld, ook als je bovenin werkt', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await openScreenshot(page);
+    const save = page.getByRole('button', { name: c.preview.save, exact: true });
+    const open = page.getByRole('button', { name: c.preview.open, exact: true });
+    // Zonder kaders valt er niets op te slaan.
+    await expect(save).toBeDisabled();
+    await expect(open).toBeDisabled();
+    await page.getByTestId('clip-viewport').focus();
+    await page.keyboard.press('p');
+    await dragSource(page, [CARD.x - 20, CARD.y - 20], [CARD.x + CARD.w + 20, CARD.y + 400]);
+    await expect(boxes(page)).toHaveCount(1);
+
+    // Bovenin het lange linkervak: het voorbeeld staat buiten beeld, de knoppen niet.
+    const pane = page.locator('.workspace__tools');
+    await pane.evaluate((element) => element.scrollTo(0, 0));
+    await expect(page.locator('#clip-preview-heading')).not.toBeInViewport();
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await expect(open).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('clip-status')).toBeInViewport({ ratio: 1 });
+    // De sneltoets staat op de knop.
+    await expect(save).toContainText('Ctrl+S');
+    await expect(save).toHaveAttribute('aria-keyshortcuts', 'Control+S');
+
+    await open.click();
+    const preview = page.getByRole('dialog', { name: c.preview.title });
+    await expect(preview).toBeVisible();
+    await preview.getByRole('button', { name: c.preview.close }).click();
+    await expect(preview).toBeHidden();
+
+    const download = await downloadVia(page, save);
+    expect(download.suggestedFilename()).toBe('ad-nl_2026-11-14.png');
+    await expect(page.getByTestId('clip-status')).toContainText('Opgeslagen: ad-nl_2026-11-14.png');
+  });
+
+  test('Stoppen staat onderaan in beeld, en Ctrl+S doet tijdens het opslaan niets', async ({
+    page,
+  }) => {
+    await openTextShot(page);
+    await page.getByLabel(c.output.format).selectOption({ label: c.output.formats.pdf });
+    // Het maken van de afbeelding duurt hier even, zodat er tijd is om te stoppen.
+    await page.evaluate(() => {
+      const toBlob = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (...args) {
+        setTimeout(() => toBlob.apply(this, args), 1500);
+      };
+    });
+    let downloaded = false;
+    page.on('download', () => {
+      downloaded = true;
+    });
+    await page.locator('.workspace__tools').evaluate((element) => element.scrollTo(0, 0));
+    const save = page.getByRole('button', { name: c.preview.save, exact: true });
+    await save.click();
+    await page.getByRole('dialog').getByRole('button', { name: nl.saveDialog.download }).click();
+    const stop = page.getByRole('button', { name: c.preview.stop });
+    await expect(stop).toBeInViewport({ ratio: 1 });
+    await expect(save).toBeDisabled();
+    // Nog eens opslaan met de sneltoets: geen tweede naamvenster.
+    await page.getByTestId('clip-viewport').focus();
+    await page.keyboard.press('Control+s');
+    await page.waitForTimeout(300);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await stop.click();
+    await expect(stop).toBeHidden(SLOW);
+    await expect(page.getByTestId('clip-status')).toHaveText(c.msg.stopped);
+    await expect(save).toBeEnabled();
+    expect(downloaded).toBe(false);
   });
 
   test('sluiten vraagt eerst, en de geladen weergave is toegankelijk', async ({ page }) => {

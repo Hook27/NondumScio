@@ -1391,6 +1391,7 @@ export const nl = {
       image: 'Afbeelding {n} van {total}',
       alt: 'Voorbeeld van afbeelding {n}',
       save: 'Opslaan',
+      saveKey: 'Ctrl+S',
       saveImage: 'Afbeelding {n} opslaan',
       stop: 'Stoppen',
       saveAll: 'Alles opslaan',

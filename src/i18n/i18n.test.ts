@@ -44,7 +44,7 @@ describe('vertalingen', () => {
     // ("A: naam (pagina's, grootte)") zijn in beide talen gelijk, net als bij PDF → Platte tekst
     // de kop van het vak met de PDF ("PDF"), en bij Splitsen op bladwijzers de kolom "#". Bij
     // Webpagina knippen: maten en coördinaten, "Hand", de verhoudingen 3 : 2 en 4 : 3, "px", "WebP",
-    // "project" (naamvoorstel) en de SHA-256.
+    // "project" (naamvoorstel), de SHA-256 en de sneltoets Ctrl+S.
     expect(same).toEqual([
       'appName',
       'pageBar.zoom',
@@ -74,6 +74,7 @@ describe('vertalingen', () => {
       'clip.project.sha',
       'clip.project.shaFull',
       'clip.preview.size',
+      'clip.preview.saveKey',
     ]);
   });
 });

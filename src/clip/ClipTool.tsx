@@ -145,6 +145,11 @@ export function ClipTool() {
     });
   };
 
+  // Ctrl+S doet niets zolang er nog een PDF wordt gemaakt, net als de knop Opslaan.
+  const saveByKey = () => {
+    if (!stopper) save();
+  };
+
   return (
     <section class="workspace clip" aria-label={t.clip.toolbar}>
       <div class="workspace__tools">
@@ -159,6 +164,11 @@ export function ClipTool() {
             </h3>
             <Thumbs image={s.image} layout={layout} onOpen={() => setPreview(true)} />
             {layout && <Summary layout={layout} options={s.options} />}
+          </section>
+        )}
+        {/* De knoppen en de melding staan vast onderaan het linkervak (zie styles.css). */}
+        <div class="clip-footer">
+          {s.image && (
             <div class="clip-row clip-row--buttons">
               <button
                 type="button"
@@ -170,11 +180,13 @@ export function ClipTool() {
               </button>
               <button
                 type="button"
-                class="button"
+                class="button clip-save"
                 disabled={!layout || stopper !== null}
+                aria-keyshortcuts="Control+S"
                 onClick={() => save()}
               >
                 {t.clip.preview.save}
+                <kbd aria-hidden="true">{t.clip.preview.saveKey}</kbd>
               </button>
               {stopper && (
                 <button
@@ -186,9 +198,9 @@ export function ClipTool() {
                 </button>
               )}
             </div>
-          </section>
-        )}
-        <Status message={s.message} />
+          )}
+          <Status message={s.message} />
+        </div>
       </div>
       <div
         class="workspace__view clip-view"
@@ -202,7 +214,7 @@ export function ClipTool() {
           void openFiles([...(event.dataTransfer?.files ?? [])]);
         }}
       >
-        {s.image ? <ClipViewer image={s.image} onSave={() => save()} /> : <Empty />}
+        {s.image ? <ClipViewer image={s.image} onSave={saveByKey} /> : <Empty />}
       </div>
       {s.mismatch && <MismatchDialog />}
       {preview && s.image && layout && (
