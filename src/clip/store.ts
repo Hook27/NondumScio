@@ -6,7 +6,14 @@ import { autoCuts, keepValidCuts, makeLayout, makeStrip, RowProfiles, stripKey }
 import type { CaptionBlock } from './caption';
 import { addBox } from './edit';
 import { dateFromName } from './names';
-import { loadAutosave, loadOptions, saveAutosave, saveOptions } from './persist';
+import {
+  loadAutosave,
+  loadMoreOpen,
+  loadOptions,
+  saveAutosave,
+  saveMoreOpen,
+  saveOptions,
+} from './persist';
 import {
   makeProject,
   optionsFromProject,
@@ -167,6 +174,10 @@ let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSaved = '';
 
 const store = () => (storage === undefined ? (storage = browserStorage()) : storage);
+
+/** Staat "Meer instellingen" bij Indeling open, en dat onthouden. */
+export const moreOpen = (): boolean => loadMoreOpen(store());
+export const rememberMoreOpen = (open: boolean): void => saveMoreOpen(open, store());
 
 /** Voor de tests: een eigen opslag. */
 export function setClipStorage(next: KeyedStorage | null): void {

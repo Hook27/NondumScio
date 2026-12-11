@@ -818,6 +818,45 @@ test.describe('Webpagina knippen', () => {
     await expect(advice).toHaveCount(0);
   });
 
+  test('bronvermelding uit: geen velden; Meer instellingen klapt in, telt en wordt onthouden', async ({
+    page,
+  }) => {
+    await openScreenshot(page);
+    // De velden van de bronvermelding staan er alleen als hij aan staat.
+    const url = page.getByLabel(c.caption.url);
+    await expect(url).toHaveCount(0);
+    await page.getByLabel(c.caption.toggle).check();
+    await expect(url).toBeVisible();
+    await page.getByLabel(c.caption.toggle).uncheck();
+    await expect(url).toHaveCount(0);
+
+    // Meer instellingen: standaard dicht, zonder teller.
+    const title = page.locator('.clip-more__title');
+    const gap = page.getByLabel(c.layout.gapCol);
+    await expect(title).toHaveText(c.layout.more);
+    await expect(gap).toBeHidden();
+    await title.click();
+    await expect(gap).toBeVisible();
+    // Een andere witruimte: de kop telt hem, ook als het blok weer dicht is.
+    await gap.fill('20');
+    await gap.press('Tab');
+    await expect(title).toContainText(c.layout.changedOne);
+    await page.getByLabel(c.layout.snap).uncheck();
+    await expect(title).toContainText(c.layout.changedOther.replace('{n}', '2'));
+    await title.click();
+    await expect(gap).toBeHidden();
+    await expect(title).toContainText(c.layout.changedOther.replace('{n}', '2'));
+
+    // Open of dicht wordt onthouden, net als de keuzes.
+    await title.click();
+    await page.reload();
+    await expect(page.getByLabel(c.layout.gapCol)).toBeVisible();
+    await expect(page.getByLabel(c.layout.gapCol)).toHaveValue('20');
+    await expect(page.locator('.clip-more__title')).toContainText(
+      c.layout.changedOther.replace('{n}', '2'),
+    );
+  });
+
   test('Opslaan en Groot voorbeeld blijven onderaan in beeld, ook als je bovenin werkt', async ({
     page,
   }) => {
