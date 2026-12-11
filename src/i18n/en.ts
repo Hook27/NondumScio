@@ -1373,6 +1373,7 @@ export const en: Messages = {
       image: 'Image {n} of {total}',
       alt: 'Preview of image {n}',
       save: 'Save',
+      saveKey: 'Ctrl+S',
       saveImage: 'Save image {n}',
       stop: 'Stop',
       saveAll: 'Save all',
