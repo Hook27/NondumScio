@@ -616,7 +616,52 @@ function moveInList(index: number, step: -1 | 1) {
   );
 }
 
-/** Een getal tussen `min` en `max`; een leeg of ongeldig veld verandert niets. */
+/**
+ * Getalveld: een geldig getal tussen `min` en `max` telt meteen. Daarbuiten (zoals de "8" op weg
+ * naar 85, bij een minimum van 40) gebeurt er nog niets; pas bij verlaten of Enter wordt het
+ * begrensd. Een leeg of ongeldig veld krijgt dan de oude waarde terug.
+ */
+function NumberInput({
+  id,
+  value,
+  min,
+  max,
+  disabled,
+  onValue,
+}: {
+  id: string;
+  value: number;
+  min: number;
+  max: number;
+  disabled?: boolean;
+  onValue: (value: number) => void;
+}) {
+  return (
+    <input
+      id={id}
+      class="clip-number"
+      type="number"
+      min={min}
+      max={max}
+      value={value}
+      disabled={disabled}
+      onInput={(event) => {
+        const v = parseFloat(event.currentTarget.value);
+        if (Number.isFinite(v) && v >= min && v <= max) onValue(v);
+      }}
+      onChange={(event) => {
+        const field = event.currentTarget;
+        const v = parseFloat(field.value);
+        const next = Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : value;
+        // Ook in het veld zelf: is de waarde gelijk gebleven, dan tekent Preact het niet opnieuw.
+        field.value = String(next);
+        if (next !== value) onValue(next);
+      }}
+    />
+  );
+}
+
+/** Een getal tussen `min` en `max`, met een label en eventueel een eenheid erachter. */
 function NumberField({
   label,
   value,
@@ -639,18 +684,13 @@ function NumberField({
     <div class="clip-row">
       <label for={id}>{label}</label>
       <span class="clip-row__field">
-        <input
+        <NumberInput
           id={id}
-          class="clip-number"
-          type="number"
+          value={value}
           min={min}
           max={max}
-          value={value}
           disabled={disabled}
-          onInput={(event) => {
-            const v = parseFloat(event.currentTarget.value);
-            if (Number.isFinite(v)) onValue(Math.max(min, Math.min(max, v)));
-          }}
+          onValue={onValue}
         />
         {unit && <span class="clip-row__unit">{unit}</span>}
       </span>
@@ -759,18 +799,13 @@ function LayoutPanel({ layout }: { layout: Layout | null }) {
             {l.perImgLabel}
           </label>
           <span class="clip-row__field">
-            <input
+            <NumberInput
               id={perImgId}
-              class="clip-number"
-              type="number"
+              value={o.perImg}
               min={1}
               max={20}
-              value={o.perImg}
               disabled={o.mode !== 'many'}
-              onInput={(event) => {
-                const v = parseFloat(event.currentTarget.value);
-                if (Number.isFinite(v)) setOption('perImg', Math.max(1, Math.min(20, v)));
-              }}
+              onValue={(v) => setOption('perImg', v)}
             />
             <span class="clip-row__unit">{l.perImg}</span>
           </span>

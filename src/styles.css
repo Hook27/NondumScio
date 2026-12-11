@@ -3696,6 +3696,23 @@ rect.handle {
     overflow: hidden;
   }
 
+  /* De melding staat vast onderaan het linkervak, ook als je bovenin werkt (anders staat hij
+     schermen lager). Het vak houdt onderaan ruimte vrij, zodat een veld met focus er niet achter
+     verdwijnt. De melding dekt de hele breedte, ook de rand van het vak (4 en 6 px). */
+  .workspace.clip .workspace__tools {
+    scroll-padding-bottom: 6rem;
+  }
+
+  .workspace.clip .clip-status {
+    position: sticky;
+    bottom: -1rem;
+    z-index: 2;
+    margin-inline: -4px -6px;
+    padding: 0.5rem 6px 0.5rem 4px;
+    border-top: 1px solid var(--border);
+    background: var(--bg);
+  }
+
   /* De balk blijft staan als je bij ingezoomd voorbeeld of lange tekst omlaag schuift. */
   .workspace__view .plaintext-bar {
     position: sticky;

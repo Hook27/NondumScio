@@ -577,6 +577,81 @@ test.describe('Webpagina knippen', () => {
     expect(await pageFits()).toBe(true);
   });
 
+  test('de melding blijft in beeld, ook bovenin een lang linkervak', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await openScreenshot(page);
+    const pane = page.locator('.workspace__tools');
+    const status = page.getByTestId('clip-status');
+    await pane.evaluate((element) => element.scrollTo(0, 0));
+    await expect(status).toBeInViewport({ ratio: 1 });
+    // Een nieuwe melding komt op dezelfde plek, terwijl je bovenin blijft.
+    await page.getByTestId('clip-viewport').focus();
+    await page.keyboard.press('p');
+    await dragSource(page, [CARD.x - 20, CARD.y - 20], [CARD.x + CARD.w + 20, CARD.y + 400]);
+    await expect(status).toContainText('Kader 1 toegevoegd');
+    await expect(status).toBeInViewport({ ratio: 1 });
+    await pane.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    await expect(status).toBeInViewport({ ratio: 1 });
+  });
+
+  test('met Tab door het linkervak: geen veld verdwijnt achter de melding', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await openScreenshot(page);
+    const pane = page.locator('.workspace__tools');
+    await pane.evaluate((element) => {
+      element.scrollTo(0, 0);
+      (element.querySelector('button, input, select, label.button') as HTMLElement).focus();
+    });
+    let inPane = 0;
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('Tab');
+      const hidden = await page.evaluate(() => {
+        const focused = document.activeElement as HTMLElement | null;
+        const pane = document.querySelector('.workspace__tools')!;
+        if (!focused || !pane.contains(focused)) return null;
+        const f = focused.getBoundingClientRect();
+        const s = document.querySelector('[data-testid="clip-status"]')!.getBoundingClientRect();
+        return f.bottom > s.top + 1 && f.top < s.bottom ? focused.outerHTML.slice(0, 80) : '';
+      });
+      if (hidden === null) continue;
+      inPane++;
+      expect(hidden, `stap ${i + 1}`).toBe('');
+    }
+    expect(inPane).toBeGreaterThan(10);
+  });
+
+  test('getallen typen: tussendoor springt het veld niet naar de grens', async ({ page }) => {
+    await openScreenshot(page);
+    await page.getByLabel(c.output.format).selectOption({ label: c.output.formats.jpeg });
+    const quality = page.getByLabel(c.output.quality);
+    const remembered = () =>
+      page.evaluate(() => JSON.parse(localStorage.getItem('nondumscio:clip:options')!).q as number);
+    // 85 typen, rustig: de "8" ligt onder het minimum (40), maar mag blijven staan.
+    await quality.click();
+    await quality.press('Control+a');
+    await quality.press('8');
+    await page.waitForTimeout(300);
+    await expect(quality).toHaveValue('8');
+    await quality.press('5');
+    await expect(quality).toHaveValue('85');
+    await quality.press('Tab');
+    await expect(quality).toHaveValue('85');
+    expect(await remembered()).toBe(85);
+    // Te klein, en dan het veld verlaten: dan pas begrensd.
+    await quality.click();
+    await quality.press('Control+a');
+    await quality.press('5');
+    await quality.press('Tab');
+    await expect(quality).toHaveValue('40');
+    expect(await remembered()).toBe(40);
+    // Leeg maken en verlaten: de oude waarde komt terug.
+    await quality.click();
+    await quality.press('Control+a');
+    await quality.press('Backspace');
+    await quality.press('Enter');
+    await expect(quality).toHaveValue('40');
+  });
+
   test('sluiten vraagt eerst, en de geladen weergave is toegankelijk', async ({ page }) => {
     await openScreenshot(page);
     await page.getByTestId('clip-viewport').focus();
