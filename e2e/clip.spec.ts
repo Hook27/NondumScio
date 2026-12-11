@@ -514,6 +514,24 @@ test.describe('Webpagina knippen', () => {
     }
   });
 
+  test('de pagina zelf schuift niet, ook niet onderaan een lang linkervak', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await openScreenshot(page);
+    const pane = page.locator('.workspace__tools');
+    // Het linkervak is langer dan het venster en schuift zelf; anders toetst dit niets.
+    expect(await pane.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
+      true,
+    );
+    /** De pagina zelf heeft niets om te schuiven. */
+    const pageFits = () =>
+      page.evaluate(
+        () => document.documentElement.scrollHeight <= document.documentElement.clientHeight,
+      );
+    expect(await pageFits()).toBe(true);
+    await pane.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    expect(await pageFits()).toBe(true);
+  });
+
   test('sluiten vraagt eerst, en de geladen weergave is toegankelijk', async ({ page }) => {
     await openScreenshot(page);
     await page.getByTestId('clip-viewport').focus();
