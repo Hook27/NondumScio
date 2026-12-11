@@ -3699,7 +3699,9 @@ rect.handle {
   /* Elk vak is het kader voor wat erin absoluut staat (zoals tekst alleen voor schermlezers):
      anders telt de browser dat mee voor de hele pagina, en krijgt de pagina zelf een schuifbalk. */
   .workspace.triage .workspace__tools,
-  .workspace.triage .workspace__view {
+  .workspace.triage .workspace__view,
+  .workspace.clip .workspace__tools,
+  .workspace.clip .workspace__view {
     position: relative;
   }
 
