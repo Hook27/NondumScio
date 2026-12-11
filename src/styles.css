@@ -4355,6 +4355,40 @@ button.outline__entry:hover,
   font-size: 0.95rem;
 }
 
+/* "Meer instellingen" bij Indeling: in- en uitklappen, met een pijltje zoals de blokken links. */
+.clip-more {
+  margin: 0.6rem 0 0;
+  border-top: 1px solid var(--border);
+}
+
+.clip-more__title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0 0.2rem;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.clip-more__title::-webkit-details-marker {
+  display: none;
+}
+
+.clip-more__title::before {
+  content: '▸';
+  color: var(--text-muted);
+  transition: transform 0.15s;
+}
+
+.clip-more[open] > .clip-more__title::before {
+  transform: rotate(90deg);
+}
+
+.clip-more__body {
+  padding: 0 0 0.3rem;
+}
+
 .clip-count {
   color: var(--text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -4427,11 +4461,6 @@ button.outline__entry:hover,
 
 .clip-text--date {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-
-/* De velden van de bronvermelding staan uit zolang de bronvermelding uit staat. */
-.clip-caption:disabled {
-  opacity: 0.6;
 }
 
 .clip-list {

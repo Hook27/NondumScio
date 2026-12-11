@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useState } from 'preact/hooks';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Dropzone } from '../components/Dropzone';
@@ -20,6 +21,7 @@ import { canvasMeasure, encode, renderImage } from './render';
 import {
   answerMismatch,
   applyPdfAdvice,
+  DEFAULT_OPTIONS,
   closeImage,
   commit,
   currentLayout,
@@ -27,10 +29,12 @@ import {
   getClipState,
   loadRememberedOptions,
   markSaved,
+  moreOpen,
   openFiles,
   openImage,
   openProjectFile,
   RATIOS,
+  rememberMoreOpen,
   SCALES,
   say,
   setOption,
@@ -795,11 +799,6 @@ function LayoutPanel({ layout }: { layout: Layout | null }) {
       <h3 id="clip-layout-heading" class="clip-section__title">
         {l.title}
       </h3>
-      <Check
-        label={l.auto}
-        checked={s.autoCuts}
-        onChange={(checked) => commit({ autoCuts: checked }, { before: getClipState() })}
-      />
       <div class="clip-row">
         <label for={ratioId}>{l.ratio}</label>
         <select
@@ -873,36 +872,43 @@ function LayoutPanel({ layout }: { layout: Layout | null }) {
           </span>
         </div>
       </fieldset>
-      <NumberField
-        label={l.gapCol}
-        value={o.gapCol}
-        min={0}
-        max={500}
-        unit={l.px}
-        onValue={(v) => setOption('gapCol', v)}
-      />
-      <NumberField
-        label={l.margin}
-        value={o.margin}
-        min={0}
-        max={500}
-        unit={l.px}
-        onValue={(v) => setOption('margin', v)}
-      />
-      <NumberField
-        label={l.gapBox}
-        value={o.gapBox}
-        min={0}
-        max={500}
-        unit={l.px}
-        onValue={(v) => setOption('gapBox', v)}
-      />
-      <Check label={l.snap} checked={o.snap} onChange={(checked) => setOption('snap', checked)} />
-      <Check
-        label={l.trimTop}
-        checked={o.trimTop}
-        onChange={(checked) => setOption('trimTop', checked)}
-      />
+      <MoreSettings>
+        <Check
+          label={l.auto}
+          checked={s.autoCuts}
+          onChange={(checked) => commit({ autoCuts: checked }, { before: getClipState() })}
+        />
+        <NumberField
+          label={l.gapCol}
+          value={o.gapCol}
+          min={0}
+          max={500}
+          unit={l.px}
+          onValue={(v) => setOption('gapCol', v)}
+        />
+        <NumberField
+          label={l.margin}
+          value={o.margin}
+          min={0}
+          max={500}
+          unit={l.px}
+          onValue={(v) => setOption('margin', v)}
+        />
+        <NumberField
+          label={l.gapBox}
+          value={o.gapBox}
+          min={0}
+          max={500}
+          unit={l.px}
+          onValue={(v) => setOption('gapBox', v)}
+        />
+        <Check label={l.snap} checked={o.snap} onChange={(checked) => setOption('snap', checked)} />
+        <Check
+          label={l.trimTop}
+          checked={o.trimTop}
+          onChange={(checked) => setOption('trimTop', checked)}
+        />
+      </MoreSettings>
       {s.image && <CutsList />}
     </section>
   );
@@ -969,6 +975,44 @@ function CutsList() {
         </button>
       </div>
     </>
+  );
+}
+
+/** De instellingen in "Meer instellingen": de teller in de kop telt alleen deze keuzes. */
+const MORE_OPTIONS = ['gapCol', 'margin', 'gapBox', 'snap', 'trimTop'] as const;
+
+/**
+ * Zelden gebruikte instellingen van Indeling, in een blok dat in- en uitklapt (standaard dicht; open
+ * of dicht wordt onthouden). Wijkt er een af van de standaard, dan staat dat in de kop, zodat er
+ * nooit ongemerkt iets anders ingesteld is. "Knippen automatisch plaatsen" telt niet mee: of de
+ * knippen automatisch zijn, staat al bij Knippen.
+ */
+function MoreSettings({ children }: { children: ComponentChildren }) {
+  const { t } = useI18n();
+  const l = t.clip.layout;
+  const { options } = useClipState();
+  const [open, setOpen] = useState(moreOpen);
+  const changed = MORE_OPTIONS.filter((key) => options[key] !== DEFAULT_OPTIONS[key]).length;
+  return (
+    <details
+      class="clip-more"
+      open={open}
+      onToggle={(event) => {
+        const now = event.currentTarget.open;
+        setOpen(now);
+        rememberMoreOpen(now);
+      }}
+    >
+      <summary class="clip-more__title">
+        {l.more}
+        {changed > 0 && (
+          <span class="clip-count">
+            {format(changed === 1 ? l.changedOne : l.changedOther, { n: changed })}
+          </span>
+        )}
+      </summary>
+      <div class="clip-more__body">{children}</div>
+    </details>
   );
 }
 
@@ -1040,7 +1084,7 @@ function OutputPanel() {
   );
 }
 
-/** De bronvermelding: aan of uit, en de velden (alleen te gebruiken als hij aan staat). */
+/** De bronvermelding: aan of uit, en de velden (alleen te zien als hij aan staat). */
 function CaptionFields() {
   const { t } = useI18n();
   const cap = t.clip.caption;
@@ -1049,7 +1093,6 @@ function CaptionFields() {
   const dateId = useId();
   const noteId = useId();
   const hintId = useId();
-  const off = !s.options.caption;
   return (
     <>
       <Check
@@ -1057,8 +1100,9 @@ function CaptionFields() {
         checked={s.options.caption}
         onChange={(checked) => setOption('caption', checked)}
       />
-      {s.image && (
-        <fieldset class="clip-fieldset clip-caption" disabled={off} aria-describedby={hintId}>
+      {/* Uit: de velden weg in plaats van grijs, dat scheelt een flink stuk van het linkervak. */}
+      {s.image && s.options.caption && (
+        <fieldset class="clip-fieldset clip-caption" aria-describedby={hintId}>
           <legend class="visually-hidden">{cap.toggle}</legend>
           <div class="clip-row clip-row--stack">
             <label for={urlId}>{cap.url}</label>

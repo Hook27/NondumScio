@@ -13,6 +13,18 @@ export const PROJECT_PREFIX = 'nondumscio:clip:project:';
 /** De volgorde waarin screenshots bewaard zijn (oudste eerst), als lijst van SHA-256's. */
 export const INDEX_KEY = 'nondumscio:clip:projects';
 export const MAX_PROJECTS = 40;
+/** Of het blok "Meer instellingen" bij Indeling open staat. */
+export const MORE_KEY = 'nondumscio:clip:more';
+
+/** Staat "Meer instellingen" open (de vorige keer)? Standaard dicht. */
+export function loadMoreOpen(storage: KeyedStorage | null): boolean {
+  return readItem(MORE_KEY, storage) === '1';
+}
+
+/** Onthoudt of "Meer instellingen" open staat (lukt dat niet, dan is het alleen een gemak minder). */
+export function saveMoreOpen(open: boolean, storage: KeyedStorage | null): void {
+  writeItem(MORE_KEY, open ? '1' : '0', storage);
+}
 
 /** De keuzes van de vorige keer, aangevuld met de standaardkeuzes. */
 export function loadOptions(defaults: ClipOptions, storage: KeyedStorage | null): ClipOptions {

@@ -4,11 +4,13 @@ import {
   forgetOldestProject,
   INDEX_KEY,
   loadAutosave,
+  loadMoreOpen,
   loadOptions,
   MAX_PROJECTS,
   OPTIONS_KEY,
   PROJECT_PREFIX,
   saveAutosave,
+  saveMoreOpen,
   saveOptions,
 } from './persist';
 import { makeProject, type ProjectData } from './project';
@@ -113,5 +115,19 @@ describe('automatisch bewaren per screenshot', () => {
     });
     expect(loadAutosave('x', storage)).toBeNull();
     expect(loadAutosave('y', storage)).toBeNull();
+  });
+});
+
+describe('Meer instellingen', () => {
+  it('staat standaard dicht, en onthoudt open en dicht', () => {
+    const storage = limitedStorage();
+    expect(loadMoreOpen(storage)).toBe(false);
+    saveMoreOpen(true, storage);
+    expect(loadMoreOpen(storage)).toBe(true);
+    saveMoreOpen(false, storage);
+    expect(loadMoreOpen(storage)).toBe(false);
+    // Zonder opslag: dicht, en geen fout.
+    saveMoreOpen(true, null);
+    expect(loadMoreOpen(null)).toBe(false);
   });
 });

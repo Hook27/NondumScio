@@ -1289,6 +1289,9 @@ export const en: Messages = {
       snap: 'Snap cuts to blank lines (Alt = not now)',
       trimTop: 'Remove white space at the top and bottom of columns',
       exactRatio: 'Exactly this ratio (fill with white)',
+      more: 'More settings',
+      changedOne: '1 changed',
+      changedOther: '{n} changed',
     },
     cuts: {
       title: 'Cuts',

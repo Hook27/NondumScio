@@ -1307,6 +1307,9 @@ export const nl = {
       snap: 'Knippen uitlijnen op witregels (Alt = even niet)',
       trimTop: 'Witruimte boven en onder in kolommen weghalen',
       exactRatio: 'Exact deze verhouding (aanvullen met wit)',
+      more: 'Meer instellingen',
+      changedOne: '1 aangepast',
+      changedOther: '{n} aangepast',
     },
     cuts: {
       title: 'Knippen',
