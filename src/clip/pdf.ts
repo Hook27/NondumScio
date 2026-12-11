@@ -1,5 +1,8 @@
 import { layoutImage } from '../pdf/images';
 import type { OcrWord } from '../pdf/ocrText';
+import { autoCuts, lineHeight, makeLayout } from './analysis';
+import type { CaptionBlock } from './caption';
+import type { Box, ClipOptions, Layout, Strip } from './types';
 
 /**
  * De afbeeldingen van Webpagina knippen als één PDF om te printen: een A4-pagina per afbeelding,
@@ -25,6 +28,67 @@ export type PdfPage = {
 /** Waar een afbeelding van w × h beeldpunten op zijn A4-pagina komt (in punten, linksonder). */
 export function a4Place(width: number, height: number) {
   return layoutImage(width, height, 1, 'a4', 0);
+}
+
+/** Onder zoveel punt is tekst op papier te klein om te lezen (een krant gebruikt ongeveer 9 pt). */
+export const TOO_SMALL_PT = 7;
+/** Een voorstel mikt op minstens zoveel punt. */
+const ADVICE_PT = 8;
+
+/**
+ * Hoe groot een tekstregel van `line` beeldpunten in de screenshot op het A4 van de PDF wordt, in
+ * punten. Alle afbeeldingen zijn even groot; de schaal van de uitvoer telt niet mee (die verandert
+ * alleen de scherpte, niet de maat op papier).
+ */
+export function textPointsOnA4(layout: Layout, line: number): number {
+  const im = layout.imgs[0]!;
+  return (line * a4Place(im.w, im.h).width) / im.w;
+}
+
+/** Een voorstel: meerdere afbeeldingen met `perImg` kolommen elk, en wat dat oplevert. */
+export type PdfAdvice = { perImg: number; points: number; pages: number };
+
+/**
+ * Wordt de tekst te klein, dan een voorstel: meerdere afbeeldingen (een A4-pagina elk) met zoveel
+ * kolommen per afbeelding als kan terwijl de tekst minstens 8 pt wordt, dus zo min mogelijk pagina's.
+ * Lukt dat niet, dan één kolom per afbeelding als de tekst daarmee groter wordt; anders niets.
+ */
+export function pdfAdvice(
+  strip: Strip,
+  boxes: readonly Box[],
+  options: ClipOptions,
+  line: number,
+  points: number,
+  columns: number,
+  caption?: (w: number, index: number, count: number) => CaptionBlock,
+): PdfAdvice | null {
+  const from = Math.min(20, (options.mode === 'many' ? options.perImg : columns) - 1);
+  let last: PdfAdvice | null = null;
+  for (let perImg = from; perImg >= 1; perImg--) {
+    const o: ClipOptions = { ...options, mode: 'many', perImg };
+    const layout = makeLayout(strip, boxes, autoCuts(strip, o, 0), o, caption);
+    if (!layout) continue;
+    last = { perImg, points: textPointsOnA4(layout, line), pages: layout.imgs.length };
+    if (last.points >= ADVICE_PT) return last;
+  }
+  return last && last.points > points ? last : null;
+}
+
+/** De tekstgrootte op A4 van de PDF en, als die te klein is, een voorstel; `null` zonder tekst. */
+export function pdfTextSize(
+  layout: Layout,
+  boxes: readonly Box[],
+  options: ClipOptions,
+  caption?: (w: number, index: number, count: number) => CaptionBlock,
+): { points: number; advice: PdfAdvice | null } | null {
+  const line = lineHeight(layout.strip);
+  if (line === null) return null;
+  const points = textPointsOnA4(layout, line);
+  const advice =
+    points < TOO_SMALL_PT
+      ? pdfAdvice(layout.strip, boxes, options, line, points, layout.cols.length, caption)
+      : null;
+  return { points, advice };
 }
 
 /**

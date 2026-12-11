@@ -350,6 +350,22 @@ export function redo(): void {
   );
 }
 
+/**
+ * Het voorstel bij een te kleine tekst op A4 overnemen: meerdere afbeeldingen met `perImg` kolommen
+ * elk, met automatische knippen (net als bij zelf instellen bij Indeling).
+ */
+export function applyPdfAdvice(perImg: number): void {
+  const options: ClipOptions = { ...state.options, mode: 'many', perImg };
+  commit(
+    { options, autoCuts: true },
+    {
+      ...(state.autoCuts ? {} : { before: state }),
+      message: { key: perImg === 1 ? 'adviceOne' : 'adviceOther', values: { n: perImg } },
+    },
+  );
+  saveOptions(state.options, store());
+}
+
 /** Een keuze wijzigen. Een andere verhouding of aantal kolommen zet automatisch knippen weer aan. */
 export function setOption<K extends keyof ClipOptions>(key: K, value: ClipOptions[K]): void {
   const options = { ...state.options, [key]: value };

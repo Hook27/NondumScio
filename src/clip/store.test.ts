@@ -4,6 +4,7 @@ import { unsavedSources } from '../lib/unsavedWarning';
 import { toStrip } from './analysis';
 import {
   addDrawnBox,
+  applyPdfAdvice,
   closeImage,
   commit,
   currentLayout,
@@ -319,6 +320,26 @@ describe('stap 3: bewaren, herstellen en projecten', () => {
     expect(getClipState().options.ratio).toBe(0.7071);
     expect(getClipState().options.caption).toBe(true);
     expect(getClipState().options.autoTrim).toBe(false);
+  });
+
+  it('het voorstel bij een te kleine tekst overnemen: meerdere afbeeldingen, en onthouden', () => {
+    const storage = limitedStorage();
+    setClipStorage(storage);
+    commit({ boxes: [box(1, 0, 0, W, H)], nextId: 2 }, { before: getClipState() });
+    applyPdfAdvice(2);
+    const s = getClipState();
+    expect(s.options.mode).toBe('many');
+    expect(s.options.perImg).toBe(2);
+    expect(s.autoCuts).toBe(true);
+    expect(s.message).toEqual({ key: 'adviceOther', values: { n: 2 } });
+    expect(currentLayout()!.imgs.every((im) => im.cols.length <= 2)).toBe(true);
+    applyPdfAdvice(1);
+    expect(getClipState().message).toEqual({ key: 'adviceOne', values: { n: 1 } });
+    resetClip();
+    setClipStorage(storage);
+    loadRememberedOptions();
+    expect(getClipState().options.mode).toBe('many');
+    expect(getClipState().options.perImg).toBe(1);
   });
 
   it('een project zonder screenshot wacht tot de screenshot open is', async () => {

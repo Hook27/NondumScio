@@ -714,6 +714,43 @@ test.describe('Webpagina knippen', () => {
     expect(remembered).toBe(false);
   });
 
+  test('PDF: de tekstgrootte op A4, een waarschuwing als die te klein is, en Zo instellen', async ({
+    page,
+  }) => {
+    await openScreenshot(page);
+    await page.getByTestId('clip-viewport').focus();
+    await page.keyboard.press('p');
+    await dragSource(
+      page,
+      [CARD.x - 20, CARD.y - 20],
+      [CARD.x + CARD.w + 20, CARD.y + CARD.h + 20],
+    );
+    await expect(boxes(page)).toHaveCount(1);
+    const text = page.getByTestId('clip-pdf-text');
+    // Bij PNG geen tekstgrootte op A4.
+    await expect(text).toHaveCount(0);
+    await page.getByLabel(c.output.format).selectOption({ label: c.output.formats.pdf });
+
+    // Eén afbeelding van dit lange artikel: de tekst wordt te klein, met een voorstel.
+    await expect(text).toContainText('Tekst op A4: ±');
+    await expect(text).toContainText(c.preview.pdfTooSmall);
+    const points = (value: string) => Number(/± ([\d,]+) pt/.exec(value)![1]!.replace(',', '.'));
+    expect(points((await text.textContent())!)).toBeLessThan(7);
+    const advice = page.locator('.clip-summary__advice');
+    await expect(advice).toContainText('Met Meerdere afbeeldingen en 2 kolommen per afbeelding');
+    const promised = points((await advice.textContent())!);
+    expect(promised).toBeGreaterThanOrEqual(8);
+
+    await advice.getByRole('button', { name: c.preview.pdfApply }).click();
+    await expect(page.getByTestId('clip-status')).toHaveText(c.msg.adviceOther.replace('{n}', '2'));
+    await expect(page.getByLabel(c.layout.many)).toBeChecked();
+    await expect(page.getByLabel(c.layout.perImgLabel)).toHaveValue('2');
+    // Nu groot genoeg: de belofte klopt, en de waarschuwing en het voorstel zijn weg.
+    await expect(text).not.toContainText(c.preview.pdfTooSmall);
+    expect(points((await text.textContent())!)).toBe(promised);
+    await expect(advice).toHaveCount(0);
+  });
+
   test('Opslaan en Groot voorbeeld blijven onderaan in beeld, ook als je bovenin werkt', async ({
     page,
   }) => {

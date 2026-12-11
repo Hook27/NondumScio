@@ -4540,6 +4540,17 @@ button.outline__entry:hover,
   margin: 0.2rem 0;
 }
 
+/* Het voorstel bij een te kleine tekst op A4: een gewone zin met een knop, niet in de cijferletter. */
+.clip-summary__advice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+  margin-top: 0.35rem;
+  font-family: var(--font);
+  font-size: 0.85rem;
+}
+
 .clip-thumbs {
   display: flex;
   flex-direction: column;

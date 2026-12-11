@@ -15,10 +15,11 @@ import { ClipViewer, removeBox, removeCut, scrollToSource } from './ClipViewer';
 import { swapBox } from './edit';
 import { FORMATS, suggestName } from './names';
 import { captionBlock, captionParts, type CaptionBlock } from './caption';
-import { ocrDpi, pagesToPdf, pdfTitle, type PdfPage } from './pdf';
+import { ocrDpi, pagesToPdf, pdfTextSize, pdfTitle, type PdfPage } from './pdf';
 import { canvasMeasure, encode, renderImage } from './render';
 import {
   answerMismatch,
+  applyPdfAdvice,
   closeImage,
   commit,
   currentLayout,
@@ -163,7 +164,18 @@ export function ClipTool() {
               {t.clip.preview.title}
             </h3>
             <Thumbs image={s.image} layout={layout} onOpen={() => setPreview(true)} />
-            {layout && <Summary layout={layout} options={s.options} />}
+            {layout && (
+              <Summary
+                layout={layout}
+                options={s.options}
+                pdf={
+                  s.options.format === 'pdf'
+                    ? pdfTextSize(layout, s.boxes, s.options, caption)
+                    : null
+                }
+                onAdvice={applyPdfAdvice}
+              />
+            )}
           </section>
         )}
         {/* De knoppen en de melding staan vast onderaan het linkervak (zie styles.css). */}
