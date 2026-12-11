@@ -543,6 +543,8 @@ test.describe('Webpagina knippen', () => {
   });
 
   test('de coördinaten van de muis laten het beeld niet verspringen', async ({ page }) => {
+    // 91 vensterbreedtes: los duurt dit 20 à 25 s, in een volle run soms meer dan de standaard 30 s.
+    test.setTimeout(60_000);
     // Bij elke vensterbreedte: ook waar de knoppenbalk net op één regel past (daar ging het mis).
     await openScreenshot(page);
     const viewport = page.getByTestId('clip-viewport');
