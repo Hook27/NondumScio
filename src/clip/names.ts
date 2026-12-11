@@ -44,4 +44,5 @@ export const FORMATS: Record<ImageFormat, { mime: string; extension: string }> =
   png: { mime: 'image/png', extension: '.png' },
   jpeg: { mime: 'image/jpeg', extension: '.jpg' },
   webp: { mime: 'image/webp', extension: '.webp' },
+  pdf: { mime: 'application/pdf', extension: '.pdf' },
 };

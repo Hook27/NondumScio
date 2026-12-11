@@ -15,6 +15,7 @@ import { ClipViewer, removeBox, removeCut, scrollToSource } from './ClipViewer';
 import { swapBox } from './edit';
 import { FORMATS, suggestName } from './names';
 import { captionBlock, captionParts, type CaptionBlock } from './caption';
+import { pagesToPdf, pdfTitle } from './pdf';
 import { canvasMeasure, encode, renderImage } from './render';
 import {
   answerMismatch,
@@ -84,14 +85,24 @@ export function ClipTool() {
     const { extension } = FORMATS[now.options.format];
     const base = suggestName(now.image.name, t.clip.save.fallback);
     const single = which.length === 1 && total > 1;
+    const pdf = now.options.format === 'pdf';
     ask({
-      title:
-        which.length > 1 ? format(t.clip.save.titleMany, { n: which.length }) : t.clip.save.title,
+      title: pdf
+        ? t.clip.save.titlePdf
+        : which.length > 1
+          ? format(t.clip.save.titleMany, { n: which.length })
+          : t.clip.save.title,
       suggestion:
         (single ? format(t.clip.save.part, { name: base, n: which[0]! + 1, total }) : base) +
         extension,
       extension,
       onConfirm: (fileName) => {
+        // PDF: één bestand met een pagina per afbeelding.
+        if (now.options.format === 'pdf') {
+          const title = pdfTitle(now.source.url, now.image!.name);
+          void savePdf(now.image!, current, now.options, which, fileName, title);
+          return;
+        }
         const name = withoutExtension(fileName, extension);
         void saveImages(now.image!, current, now.options, which, (gi) =>
           total > 1 && !single
@@ -221,6 +232,55 @@ async function saveImages(
     if (which.length > 1) await new Promise((resolve) => setTimeout(resolve, 400));
   }
   if (which.length > 1) say({ key: 'savedMany', values: { n: which.length } });
+  if (which.length === layout.imgs.length) markSaved();
+}
+
+/** Maakt de afbeeldingen en zet ze als A4-pagina's in één PDF, die als download wordt aangeboden. */
+async function savePdf(
+  image: ClipImage,
+  layout: Layout,
+  options: ClipOptions,
+  which: number[],
+  fileName: string,
+  title: string,
+): Promise<void> {
+  say({ key: 'saving' });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  const pngs: Uint8Array[] = [];
+  for (const gi of which) {
+    const im = layout.imgs[gi]!;
+    const problem = sizeProblem(
+      Math.round(im.w * options.scale),
+      Math.round(im.h * options.scale),
+      options.format,
+    );
+    if (problem) {
+      say({ key: 'tooBig', values: { n: gi + 1, why: problem }, warn: true });
+      return;
+    }
+    const canvas = renderImage(image.el, layout, gi, options.scale);
+    if (!canvas) {
+      say({ key: 'renderFailed', warn: true });
+      return;
+    }
+    const blob = await encode(canvas, 'pdf', options.quality);
+    canvas.width = 0;
+    canvas.height = 0;
+    if (!blob) {
+      say({ key: 'encodeFailed', warn: true });
+      return;
+    }
+    pngs.push(new Uint8Array(await blob.arrayBuffer()));
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = await pagesToPdf(pngs, title);
+  } catch {
+    say({ key: 'renderFailed', warn: true });
+    return;
+  }
+  downloadFile(bytes, fileName, 'application/pdf');
+  say({ key: 'savedPdf', values: { name: fileName, size: bytes.length, n: pngs.length } });
   if (which.length === layout.imgs.length) markSaved();
 }
 
@@ -744,7 +804,8 @@ function OutputPanel() {
           ))}
         </select>
       </div>
-      {o.format !== 'png' && (
+      {o.format === 'pdf' && <p class="compare-settings__hint">{out.pdfHint}</p>}
+      {o.format !== 'png' && o.format !== 'pdf' && (
         <NumberField
           label={out.quality}
           value={o.quality}

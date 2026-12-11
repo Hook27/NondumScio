@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { PDFDocument } from 'pdf-lib';
 import { downloadVia, messages, openPage, SLOW } from './helpers';
 
 /**
@@ -375,6 +376,46 @@ test.describe('Webpagina knippen', () => {
     await expect(dialog).toContainText(`${W + 100} × ${H} px`);
     await dialog.getByRole('button', { name: c.project.apply }).click();
     await expect(page.getByTestId('clip-status')).toHaveText(c.msg.appliedOne);
+  });
+
+  test('opslaan als PDF: één bestand, een A4-pagina per afbeelding', async ({ page }) => {
+    await openScreenshot(page);
+    await page.getByTestId('clip-viewport').focus();
+    await page.keyboard.press('p');
+    await dragSource(
+      page,
+      [CARD.x - 20, CARD.y - 20],
+      [CARD.x + CARD.w + 20, CARD.y + CARD.h + 20],
+    );
+    await expect(boxes(page)).toHaveCount(1);
+
+    // Meerdere afbeeldingen van twee kolommen, en de bronvermelding met een URL (de titel).
+    await page.getByLabel(c.layout.many).check();
+    await page.getByLabel(c.layout.perImgLabel).fill('2');
+    await page.getByLabel(c.output.format).selectOption({ label: c.output.formats.pdf });
+    await expect(page.getByText(c.output.pdfHint)).toBeVisible();
+    await expect(page.getByLabel(c.output.quality)).toBeHidden();
+    await page.getByLabel(c.caption.toggle).check();
+    await page.getByLabel(c.caption.url).fill('https://www.ad.nl/binnenland/artikel');
+    const images = await page.getByTestId('clip-size').count();
+    expect(images).toBeGreaterThan(1);
+
+    const download = await downloadVia(
+      page,
+      page.getByRole('button', { name: c.preview.save, exact: true }),
+    );
+    expect(download.suggestedFilename()).toBe('ad-nl_2026-11-14.pdf');
+    const doc = await PDFDocument.load(await readFile((await download.path())!));
+    expect(doc.getPageCount()).toBe(images);
+    for (const p of doc.getPages()) {
+      const { width, height } = p.getSize();
+      // A4, staand of liggend (595 × 842 punten).
+      expect([Math.round(Math.min(width, height)), Math.round(Math.max(width, height))]).toEqual([
+        595, 842,
+      ]);
+    }
+    expect(doc.getTitle()).toBe('https://www.ad.nl/binnenland/artikel');
+    await expect(page.getByTestId('clip-status')).toContainText('ad-nl_2026-11-14.pdf');
   });
 
   test('de coördinaten van de muis laten het beeld niet verspringen', async ({ page }) => {

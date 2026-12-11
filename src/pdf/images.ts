@@ -160,11 +160,20 @@ export function layoutImage(
  */
 export async function imagesToPdf(
   images: readonly ImageInput[],
-  { pageSize, margin }: { pageSize: PageSizeChoice; margin: MarginChoice },
+  {
+    pageSize,
+    margin,
+    title,
+  }: {
+    pageSize: PageSizeChoice;
+    margin: MarginChoice;
+    /** De titel van de PDF, of geen. */ title?: string;
+  },
 ): Promise<Uint8Array> {
   if (images.length === 0) throw new ImageConvertError(0);
   const lib = await import('pdf-lib');
   const doc = await lib.PDFDocument.create();
+  if (title) doc.setTitle(title);
   for (const [index, image] of images.entries()) {
     try {
       const embedded =

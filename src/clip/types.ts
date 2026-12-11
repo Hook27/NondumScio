@@ -20,7 +20,8 @@ export type PixelSource = (x: number, y: number, w: number, h: number) => Uint8C
 /** Eén afbeelding met alle kolommen, of meerdere afbeeldingen met elk een vast aantal kolommen. */
 export type OutputMode = 'one' | 'many';
 
-export type ImageFormat = 'png' | 'jpeg' | 'webp';
+/** PDF: één PDF met een A4-pagina per afbeelding (het beeld gaat er als PNG in). */
+export type ImageFormat = 'png' | 'jpeg' | 'webp' | 'pdf';
 
 /** De keuzes voor de indeling en de uitvoer. */
 export type ClipOptions = {

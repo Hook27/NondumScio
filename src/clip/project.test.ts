@@ -100,6 +100,21 @@ describe('projectbestand', () => {
     expect(sourceFromProject(again.opts)).toEqual({ url: 'u', date: '2026-01-02', note: 'n' });
   });
 
+  it('PDF: voor de losse tool staat er PNG, met een eigen sleutel voor de app', () => {
+    const project = makeProject(
+      { boxes: [], cuts: [], autoCuts: true },
+      { ...DEFAULT_OPTIONS, format: 'pdf' },
+      { url: '', date: '', note: '' },
+      IMAGE,
+      new Date(0),
+    );
+    expect(project.opts.fmt).toBe('png');
+    expect(project.opts.pdf).toBe(true);
+    expect(optionsFromProject(project.opts).format).toBe('pdf');
+    // Zonder die sleutel (zoals de losse tool opslaat): gewoon PNG.
+    expect(optionsFromProject({ ...project.opts, pdf: undefined }).format).toBe('png');
+  });
+
   it('meldt wat er mis is', () => {
     expect(parseProject('{kapot')).toBe('json');
     expect(parseProject('{"app":"iets anders","boxes":[]}')).toBe('notProject');

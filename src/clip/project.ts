@@ -19,7 +19,9 @@ export type OriginalOptions = {
   gapBox: number;
   snap: boolean;
   trimTop: boolean;
-  fmt: ImageFormat;
+  /** De losse tool kent geen PDF: daar staat dan PNG, met `pdf: true` ernaast. */
+  fmt: Exclude<ImageFormat, 'pdf'>;
+  pdf?: boolean;
   q: number;
   scale: string;
   caption: boolean;
@@ -75,7 +77,8 @@ export function makeProject(
       gapBox: options.gapBox,
       snap: options.snap,
       trimTop: options.trimTop,
-      fmt: options.format,
+      fmt: options.format === 'pdf' ? 'png' : options.format,
+      pdf: options.format === 'pdf',
       q: options.quality,
       scale: String(options.scale),
       caption: options.caption,
@@ -148,6 +151,8 @@ export function optionsFromProject(opts: unknown): Partial<ClipOptions> {
   if (isBool(o.trimTop)) out.trimTop = o.trimTop;
   if (isString(o.fmt) && (FORMATS as readonly string[]).includes(o.fmt))
     out.format = o.fmt as ImageFormat;
+  // Een eigen sleutel, die de losse tool overslaat.
+  if (o.pdf === true) out.format = 'pdf';
   if (isNumber(o.q)) out.quality = clamp(o.q, 40, 100);
   if (isBool(o.caption)) out.caption = o.caption;
   if (isBool(o.capName)) out.captionFileName = o.capName;

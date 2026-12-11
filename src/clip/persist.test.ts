@@ -33,7 +33,13 @@ const index = (storage: ReturnType<typeof limitedStorage>) =>
 describe('keuzes onthouden', () => {
   it('bewaart en leest de keuzes; de rest blijft standaard', () => {
     const storage = limitedStorage();
-    const options = { ...DEFAULT_OPTIONS, ratio: 0.7071, mode: 'many' as const, caption: true };
+    const options = {
+      ...DEFAULT_OPTIONS,
+      ratio: 0.7071,
+      mode: 'many' as const,
+      caption: true,
+      format: 'pdf' as const,
+    };
     expect(saveOptions(options, storage)).toBe(true);
     expect(loadOptions(DEFAULT_OPTIONS, storage)).toEqual(options);
     // Geen URL, notitie of datum: die horen bij één screenshot.

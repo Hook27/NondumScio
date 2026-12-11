@@ -1325,7 +1325,10 @@ export const nl = {
         png: 'PNG (scherp, groter)',
         jpeg: 'JPEG (kleiner)',
         webp: 'WebP',
+        pdf: 'PDF (A4, om te printen)',
       },
+      pdfHint:
+        'Eén PDF met een A4-pagina per afbeelding, staand of liggend naar de afbeelding. Het beeld gaat er scherp (als PNG) in; de tekst is niet te selecteren.',
       quality: 'Kwaliteit (JPEG en WebP)',
       scale: 'Schaal',
     },
@@ -1391,6 +1394,7 @@ export const nl = {
     },
     save: {
       title: 'Afbeelding opslaan',
+      titlePdf: 'PDF opslaan',
       titleMany: '{n} afbeeldingen opslaan',
       hintMany: 'Elke afbeelding krijgt een volgnummer achter de naam, zoals _1van{n}.',
       part: '{name}_{n}van{total}',
@@ -1417,6 +1421,7 @@ export const nl = {
       redone: 'Opnieuw gedaan.',
       saving: 'Afbeelding maken…',
       saved: 'Opgeslagen: {name} ({size}).',
+      savedPdf: 'Opgeslagen: {name} ({size}, pagina’s: {n}).',
       savedMany: '{n} afbeeldingen opgeslagen.',
       tooBig:
         'Afbeelding {n} is te groot ({why}). Kies een kleinere schaal of meerdere afbeeldingen.',
