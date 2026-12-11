@@ -17,12 +17,17 @@ import { FORMATS, suggestName } from './names';
 import { captionBlock, captionParts, type CaptionBlock } from './caption';
 import { canvasMeasure, encode, renderImage } from './render';
 import {
+  answerMismatch,
   closeImage,
   commit,
   currentLayout,
+  currentProject,
   getClipState,
+  loadRememberedOptions,
   markSaved,
+  openFiles,
   openImage,
+  openProjectFile,
   RATIOS,
   SCALES,
   say,
@@ -44,6 +49,8 @@ import type { ClipOptions, ImageFormat, Layout } from './types';
  */
 export function ClipTool() {
   const { t } = useI18n();
+  // De keuzes van de vorige keer (één keer, vóór de eerste weergave).
+  loadRememberedOptions();
   const s = useClipState();
   const [ask, saveDialog] = useSaveDialog();
   const [preview, setPreview] = useState(false);
@@ -95,10 +102,28 @@ export function ClipTool() {
     });
   };
 
+  /** Project opslaan: kaders, knippen en keuzes als .knipper.json, na het naamvenster. */
+  const saveProject = () => {
+    const now = getClipState();
+    const project = currentProject();
+    if (!now.image || !project) return;
+    const extension = '.knipper.json';
+    ask({
+      title: t.clip.project.saveTitle,
+      suggestion: suggestName(now.image.name, t.clip.project.fallback) + extension,
+      extension,
+      onConfirm: (fileName) => {
+        const blob = new Blob([JSON.stringify(project, null, 1)], { type: 'application/json' });
+        downloadFile(blob, fileName, 'application/json');
+        say({ key: 'projectSaved', values: { name: fileName } });
+      },
+    });
+  };
+
   return (
     <section class="workspace clip" aria-label={t.clip.toolbar}>
       <div class="workspace__tools">
-        {s.image && <FileBar image={s.image} />}
+        {s.image && <FileBar image={s.image} onSaveProject={() => saveProject()} />}
         {s.image && <BoxesPanel />}
         <LayoutPanel layout={layout} />
         <OutputPanel />
@@ -134,12 +159,13 @@ export function ClipTool() {
         onDrop={(event) => {
           if (!s.image) return;
           event.preventDefault();
-          const file = [...(event.dataTransfer?.files ?? [])][0];
-          if (file) void openImage(file);
+          // Een screenshot, een project, of beide tegelijk.
+          void openFiles([...(event.dataTransfer?.files ?? [])]);
         }}
       >
         {s.image ? <ClipViewer image={s.image} onSave={() => save()} /> : <Empty />}
       </div>
+      {s.mismatch && <MismatchDialog />}
       {preview && s.image && layout && (
         <PreviewDialog
           image={s.image}
@@ -226,9 +252,9 @@ function Empty() {
       dropTitle={c.dropActive}
       hint={c.dropHint}
       inputId="clip-file"
-      accept="image/*"
+      accept="image/*,.json,application/json"
       chooseLabel={c.choose}
-      onFiles={(files) => void openImage(files[0]!)}
+      onFiles={(files) => void openFiles(files)}
     >
       <div class="clip-steps">
         <h3 class="clip-steps__title">{c.stepsTitle}</h3>
@@ -244,12 +270,13 @@ function Empty() {
 }
 
 /** Naam en maat van de screenshot, een andere openen, en sluiten (met een vraag als er werk is). */
-function FileBar({ image }: { image: ClipImage }) {
+function FileBar({ image, onSaveProject }: { image: ClipImage; onSaveProject: () => void }) {
   const { t, language } = useI18n();
   const c = t.clip;
-  const { boxes } = useClipState();
+  const { boxes, storageFull } = useClipState();
   const [asking, setAsking] = useState(false);
   const inputId = useId();
+  const projectId = useId();
   return (
     <div class="document-bar clip-file">
       <div class="clip-file__text">
@@ -262,6 +289,17 @@ function FileBar({ image }: { image: ClipImage }) {
             h: image.H,
             size: formatFileSize(image.size, language),
           })}
+          {image.sha && (
+            <>
+              {' · '}
+              <span
+                data-tip={format(c.project.shaFull, { value: image.sha })}
+                data-testid="clip-sha"
+              >
+                {format(c.project.sha, { value: image.sha.slice(0, 16) })}
+              </span>
+            </>
+          )}
         </p>
       </div>
       <input
@@ -283,6 +321,35 @@ function FileBar({ image }: { image: ClipImage }) {
         label={c.close}
         onClick={() => (boxes.length > 0 ? setAsking(true) : closeImage())}
       />
+      <div class="clip-file__project">
+        <button
+          type="button"
+          class="button button--secondary"
+          data-tip={c.project.saveTip}
+          onClick={onSaveProject}
+        >
+          {c.project.save}
+        </button>
+        <input
+          id={projectId}
+          class="visually-hidden"
+          type="file"
+          accept=".json,application/json"
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            if (file) void openProjectFile(file);
+            event.currentTarget.value = '';
+          }}
+        />
+        <label for={projectId} class="button button--secondary" data-tip={c.project.loadTip}>
+          {c.project.load}
+        </label>
+      </div>
+      {storageFull && (
+        <p class="compare__warning clip-file__warning" role="alert">
+          {c.project.storageFull}
+        </p>
+      )}
       {asking && (
         <ConfirmDialog
           title={c.closeAsk.title}
@@ -804,4 +871,27 @@ function useCaption(): (w: number, index: number, count: number) => CaptionBlock
       measure,
     );
   };
+}
+
+/** Past een project niet bij de geopende screenshot (maat of bestand), dan eerst vragen. */
+function MismatchDialog() {
+  const { t } = useI18n();
+  const pr = t.clip.project;
+  const { mismatch, image } = useClipState();
+  if (!mismatch || !image) return null;
+  const src = mismatch.project.bron ?? { naam: '', W: 0, H: 0 };
+  const text =
+    mismatch.reason === 'size'
+      ? format(pr.mismatchSize, { name: src.naam, w: src.W, h: src.H, W: image.W, H: image.H })
+      : format(pr.mismatchSha, { name: src.naam });
+  return (
+    <ConfirmDialog
+      title={pr.mismatchTitle}
+      text={text}
+      cancel={pr.cancel}
+      confirm={pr.apply}
+      onCancel={() => answerMismatch(false)}
+      onConfirm={() => answerMismatch(true)}
+    />
+  );
 }

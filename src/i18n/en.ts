@@ -1213,7 +1213,7 @@ export const en: Messages = {
     dropTitle: 'Drag a screenshot of a whole web page here',
     dropActive: 'Drop the screenshot to open it',
     dropHint:
-      'A long screenshot, for example made with GoFullPage. You can also paste with Ctrl+V. The image stays on your computer.',
+      'A long screenshot, for example made with GoFullPage. You can also paste with Ctrl+V. You can drag a project (.knipper.json) in along with it. The image stays on your computer.',
     choose: 'Choose screenshot',
     stepsTitle: 'How it works',
     step1: 'Draw a Box around the article (zoom out with Whole page for long pieces).',
@@ -1326,6 +1326,26 @@ export const en: Messages = {
       made: 'Put together {value}',
       image: 'image {n} of {total}',
     },
+    project: {
+      save: 'Save project',
+      saveTip:
+        'Save boxes, cuts and all choices as .knipper.json (can also be opened in the separate Pagina Knipper)',
+      load: 'Load project',
+      loadTip: 'Load a .knipper.json project onto the screenshot it belongs to',
+      saveTitle: 'Save project',
+      fallback: 'project',
+      sha: 'SHA-256 {value}…',
+      shaFull: 'SHA-256: {value}',
+      mismatchTitle: 'Apply the project anyway?',
+      mismatchSize:
+        'This project belongs to “{name}” ({w} × {h} px), but the open screenshot is {W} × {H} px.',
+      mismatchSha:
+        'This project belongs to “{name}”; the open screenshot is a different file (the SHA-256 differs), even though the size is the same.',
+      apply: 'Apply',
+      cancel: 'Cancel',
+      storageFull:
+        'Your work can no longer be saved automatically: the browser storage is full. Save the project so you lose nothing.',
+    },
     preview: {
       title: 'Preview',
       open: 'Large preview',
@@ -1385,6 +1405,14 @@ export const en: Messages = {
       trimmedOne: '1 box trimmed (Ctrl+Z undoes it).',
       trimmedOther: '{n} boxes trimmed (Ctrl+Z undoes it).',
       nothingToTrim: 'Nothing to trim.',
+      restoredOne: 'Earlier work on this screenshot restored (1 box). Ctrl+Z undoes this.',
+      restoredOther: 'Earlier work on this screenshot restored ({n} boxes). Ctrl+Z undoes this.',
+      appliedOne: 'Project applied: 1 box.',
+      appliedOther: 'Project applied: {n} boxes.',
+      projectPending: 'Project read. Now open the screenshot that belongs to it ({name}).',
+      projectJson: 'Could not read the project (not valid JSON).',
+      notProject: 'This is not a project of Clip a web page or of the separate Pagina Knipper.',
+      projectSaved: 'Project saved: {name}.',
     },
   },
   advanced: {

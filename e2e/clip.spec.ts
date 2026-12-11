@@ -273,6 +273,110 @@ test.describe('Webpagina knippen', () => {
     expect(band.ink).toBeGreaterThan(100);
   });
 
+  test('na herladen komen het werk aan de screenshot en de keuzes terug', async ({ page }) => {
+    await openScreenshot(page);
+    // De SHA-256 staat bij de naam zodra hij berekend is; pas daarna wordt er bewaard.
+    await expect(page.getByTestId('clip-sha')).toBeVisible();
+    await page.getByLabel(c.layout.ratio).selectOption({ label: c.layout.ratios.a4Portrait });
+    await page.getByTestId('clip-viewport').focus();
+    await page.keyboard.press('p');
+    await dragSource(
+      page,
+      [CARD.x - 20, CARD.y - 20],
+      [CARD.x + CARD.w + 20, CARD.y + CARD.h + 20],
+    );
+    await expect(boxes(page)).toHaveCount(1);
+    const box = await boxes(page).first().textContent();
+    await page.getByLabel(c.caption.toggle).check();
+    await page.getByLabel(c.caption.note).fill('dossier 12');
+    // Bewaren gebeurt kort na de laatste wijziging.
+    await page.waitForTimeout(1000);
+
+    await page.reload();
+    await expect(page.getByLabel(c.layout.ratio)).toHaveValue('a4Portrait');
+    await page.locator('#clip-file').setInputFiles({
+      name: 'screencapture-www-ad-nl-binnenland-artikel-2026-11-14-19_12_52.png',
+      mimeType: 'image/png',
+      buffer: await makeScreenshot(page),
+    });
+    await expect(page.getByTestId('clip-status')).toHaveText(c.msg.restoredOne, SLOW);
+    await expect(boxes(page)).toHaveCount(1);
+    await expect(boxes(page).first()).toHaveText(box!);
+    await expect(page.getByLabel(c.caption.note)).toHaveValue('dossier 12');
+
+    // Ctrl+Z maakt het herstellen ongedaan.
+    await page.getByTestId('clip-viewport').focus();
+    await page.keyboard.press('Control+z');
+    await expect(boxes(page)).toHaveCount(0);
+  });
+
+  test('project opslaan, en later weer laden (ook vóór de screenshot)', async ({ page }) => {
+    await openScreenshot(page);
+    await page.getByTestId('clip-viewport').focus();
+    await page.keyboard.press('p');
+    await dragSource(page, [CARD.x - 20, CARD.y - 20], [CARD.x + CARD.w + 20, AD.y - 20]);
+    await dragSource(
+      page,
+      [CARD.x - 20, AD.y + AD.h + 20],
+      [CARD.x + CARD.w + 20, CARD.y + CARD.h + 20],
+    );
+    await expect(boxes(page)).toHaveCount(2);
+
+    const download = await downloadVia(page, page.getByRole('button', { name: c.project.save }));
+    expect(download.suggestedFilename()).toBe('ad-nl_2026-11-14.knipper.json');
+    const json = await readFile((await download.path())!, 'utf8');
+    const project = JSON.parse(json) as { app: string; boxes: unknown[]; bron: { sha256: string } };
+    expect(project.app).toBe('pagina-knipper');
+    expect(project.boxes).toHaveLength(2);
+    expect(project.bron.sha256).toMatch(/^[0-9a-f]{64}$/);
+
+    // Opnieuw beginnen (zonder bewaard werk), dan eerst het project, daarna de screenshot.
+    await openPage(page, '/#/advanced/clip', { lang: 'nl' });
+    await page.locator('#clip-file').setInputFiles({
+      name: 'werk.knipper.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(json),
+    });
+    await expect(page.getByTestId('clip-status')).toContainText('Project gelezen');
+    await page.locator('#clip-file').setInputFiles({
+      name: 'screencapture-www-ad-nl-binnenland-artikel-2026-11-14-19_12_52.png',
+      mimeType: 'image/png',
+      buffer: await makeScreenshot(page),
+    });
+    await expect(page.getByTestId('clip-status')).toHaveText(
+      c.msg.appliedOther.replace('{n}', '2'),
+      SLOW,
+    );
+    await expect(boxes(page)).toHaveCount(2);
+  });
+
+  test('een project bij een andere screenshot: eerst vragen', async ({ page }) => {
+    await openScreenshot(page);
+    await page.getByTestId('clip-viewport').focus();
+    await page.keyboard.press('p');
+    await dragSource(
+      page,
+      [CARD.x - 20, CARD.y - 20],
+      [CARD.x + CARD.w + 20, CARD.y + CARD.h + 20],
+    );
+    const download = await downloadVia(page, page.getByRole('button', { name: c.project.save }));
+    const json = JSON.parse(await readFile((await download.path())!, 'utf8')) as {
+      bron: { W: number };
+    };
+    // Een project dat bij een bredere screenshot hoort.
+    json.bron.W = W + 100;
+    await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles({
+      name: 'ander.knipper.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(json)),
+    });
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText(c.project.mismatchTitle);
+    await expect(dialog).toContainText(`${W + 100} × ${H} px`);
+    await dialog.getByRole('button', { name: c.project.apply }).click();
+    await expect(page.getByTestId('clip-status')).toHaveText(c.msg.appliedOne);
+  });
+
   test('de coördinaten van de muis laten het beeld niet verspringen', async ({ page }) => {
     // Bij elke vensterbreedte: ook waar de knoppenbalk net op één regel past (daar ging het mis).
     await openScreenshot(page);

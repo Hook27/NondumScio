@@ -4482,6 +4482,19 @@ button.outline__entry:hover,
   text-overflow: ellipsis;
 }
 
+.clip-file__project {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  flex-basis: 100%;
+}
+
+.clip-file__warning {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
 .clip-file__meta {
   margin: 0;
   color: var(--text-muted);

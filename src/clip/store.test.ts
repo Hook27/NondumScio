@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { limitedStorage } from '../lib/testStorage';
 import { unsavedSources } from '../lib/unsavedWarning';
 import { toStrip } from './analysis';
 import {
@@ -12,6 +13,12 @@ import {
   openTestImage,
   redo,
   resetClip,
+  answerMismatch,
+  currentProject,
+  flushAutosave,
+  loadRememberedOptions,
+  openProjectFile,
+  setClipStorage,
   setOption,
   setSource,
   trimBoxes,
@@ -30,6 +37,7 @@ const image = {
   H,
   name: 'test.png',
   size: 1000,
+  sha: null,
 } satisfies ClipImage;
 
 function open() {
@@ -40,6 +48,7 @@ function open() {
 const box = (id: number, x: number, y: number, w: number, h: number): Box => ({ id, x, y, w, h });
 
 beforeEach(() => {
+  setClipStorage(limitedStorage());
   // resetClip trekt de object-URL in; in de test bestaat die niet.
   globalThis.URL.revokeObjectURL = () => {};
   resetClip();
@@ -208,5 +217,117 @@ describe('stap 2: bijsnijden en bronvermelding', () => {
     setOption('caption', true);
     const withCaption = currentLayout(getClipState(), () => block)!.imgs[0]!;
     expect(withCaption.h).toBe(plain.h + 50);
+  });
+});
+
+describe('stap 3: bewaren, herstellen en projecten', () => {
+  const text = fakeImage(W, { text: lines(0, H) });
+  const openSha = (sha: string, size = { W, H }) => {
+    resetClip();
+    openTestImage({ ...image, ...size, sha }, text.read);
+  };
+  const projectFile = (content: string) =>
+    new File([content], 'werk.knipper.json', { type: 'application/json' });
+
+  it('bewaart het werk per screenshot en zet het terug bij dezelfde screenshot', () => {
+    const storage = limitedStorage();
+    setClipStorage(storage);
+    openSha('aaa');
+    commit({ boxes: [box(1, 0, 100, W, 3000)], nextId: 2 }, { before: getClipState() });
+    setSource({ note: 'dossier 9' });
+    flushAutosave();
+
+    openSha('bbb');
+    expect(getClipState().boxes).toEqual([]);
+
+    openSha('aaa');
+    const s = getClipState();
+    expect(s.boxes).toEqual([box(1, 0, 100, W, 3000)]);
+    expect(s.source.note).toBe('dossier 9');
+    expect(s.message).toEqual({ key: 'restoredOne', values: { n: 1 } });
+    // Ctrl+Z maakt het herstellen ongedaan.
+    undo();
+    expect(getClipState().boxes).toEqual([]);
+  });
+
+  it('zonder kaders wordt het bewaarde werk weggehaald', () => {
+    openSha('aaa');
+    commit({ boxes: [box(1, 0, 0, W, 100)], nextId: 2 }, { before: getClipState() });
+    flushAutosave();
+    commit({ boxes: [] }, { before: getClipState() });
+    flushAutosave();
+    openSha('aaa');
+    expect(getClipState().boxes).toEqual([]);
+    expect(getClipState().message.key).not.toMatch(/restored/);
+  });
+
+  it('onthoudt de keuzes voor een volgende keer', () => {
+    const storage = limitedStorage();
+    setClipStorage(storage);
+    setOption('ratio', 0.7071);
+    setOption('caption', true);
+    resetClip();
+    setClipStorage(storage);
+    loadRememberedOptions();
+    expect(getClipState().options.ratio).toBe(0.7071);
+    expect(getClipState().options.caption).toBe(true);
+  });
+
+  it('een project zonder screenshot wacht tot de screenshot open is', async () => {
+    openSha('aaa');
+    commit(
+      { boxes: [box(1, 0, 0, W, 500), box(2, 0, 600, W, 500)], nextId: 3 },
+      { before: getClipState() },
+    );
+    setOption('exactRatio', true);
+    const saved = JSON.stringify(currentProject());
+    resetClip();
+    await openProjectFile(projectFile(saved));
+    expect(getClipState().message).toEqual({ key: 'projectPending', values: { name: 'test.png' } });
+    openTestImage({ ...image, sha: 'aaa' }, text.read);
+    const s = getClipState();
+    expect(s.boxes).toHaveLength(2);
+    expect(s.options.exactRatio).toBe(true);
+    expect(s.message).toEqual({ key: 'appliedOther', values: { n: 2 } });
+  });
+
+  it('een project dat niet past: eerst vragen', async () => {
+    openSha('aaa');
+    commit({ boxes: [box(1, 0, 0, W, 500)], nextId: 2 }, { before: getClipState() });
+    const saved = JSON.stringify(currentProject());
+
+    openSha('ccc', { W, H: H - 1000 });
+    await openProjectFile(projectFile(saved));
+    expect(getClipState().mismatch?.reason).toBe('size');
+    expect(getClipState().boxes).toEqual([]);
+    answerMismatch(false);
+    expect(getClipState().mismatch).toBeNull();
+    expect(getClipState().boxes).toEqual([]);
+
+    openSha('ddd');
+    await openProjectFile(projectFile(saved));
+    expect(getClipState().mismatch?.reason).toBe('sha');
+    answerMismatch(true);
+    expect(getClipState().boxes).toHaveLength(1);
+  });
+
+  it('meldt een kapot of vreemd bestand', async () => {
+    openSha('aaa');
+    await openProjectFile(projectFile('{kapot'));
+    expect(getClipState().message).toEqual({ key: 'projectJson', warn: true });
+    await openProjectFile(projectFile('{"app":"iets"}'));
+    expect(getClipState().message).toEqual({ key: 'notProject', warn: true });
+  });
+
+  it('volle opslag: een melding, weg zodra het weer lukt', () => {
+    const storage = limitedStorage(60);
+    setClipStorage(storage);
+    openSha('aaa');
+    commit({ boxes: [box(1, 0, 0, W, 500)], nextId: 2 }, { before: getClipState() });
+    flushAutosave();
+    expect(getClipState().storageFull).toBe(true);
+    commit({ boxes: [] }, { before: getClipState() });
+    flushAutosave();
+    expect(getClipState().storageFull).toBe(false);
   });
 });

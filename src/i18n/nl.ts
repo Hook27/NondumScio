@@ -1231,7 +1231,7 @@ export const nl = {
     dropTitle: 'Sleep hier een screenshot van een hele webpagina naartoe',
     dropActive: 'Laat de screenshot los om hem te openen',
     dropHint:
-      'Een lange screenshot, bijvoorbeeld gemaakt met GoFullPage. Plakken met Ctrl+V kan ook. De afbeelding blijft op je computer.',
+      'Een lange screenshot, bijvoorbeeld gemaakt met GoFullPage. Plakken met Ctrl+V kan ook. Een project (.knipper.json) kun je er tegelijk bij slepen. De afbeelding blijft op je computer.',
     choose: 'Screenshot kiezen',
     stepsTitle: 'Zo werkt het',
     step1: 'Trek met Kader een vak om het artikel (zoom uit met Hele pagina voor lange stukken).',
@@ -1344,6 +1344,26 @@ export const nl = {
       made: 'Samengesteld {value}',
       image: 'afbeelding {n} van {total}',
     },
+    project: {
+      save: 'Project opslaan',
+      saveTip:
+        'Kaders, knippen en alle keuzes opslaan als .knipper.json (ook te openen in de losse Pagina Knipper)',
+      load: 'Project laden',
+      loadTip: 'Een .knipper.json-project inladen bij de bijbehorende screenshot',
+      saveTitle: 'Project opslaan',
+      fallback: 'project',
+      sha: 'SHA-256 {value}…',
+      shaFull: 'SHA-256: {value}',
+      mismatchTitle: 'Project toch toepassen?',
+      mismatchSize:
+        'Dit project hoort bij “{name}” ({w} × {h} px), maar de geopende screenshot is {W} × {H} px.',
+      mismatchSha:
+        'Dit project hoort bij “{name}”; de geopende screenshot is een ander bestand (de SHA-256 verschilt), al is de maat gelijk.',
+      apply: 'Toepassen',
+      cancel: 'Annuleren',
+      storageFull:
+        'Je werk kan niet meer automatisch bewaard worden: de opslag van de browser is vol. Sla het project op om niets kwijt te raken.',
+    },
     preview: {
       title: 'Voorbeeld',
       open: 'Groot voorbeeld',
@@ -1405,6 +1425,15 @@ export const nl = {
       trimmedOne: '1 kader bijgesneden (Ctrl+Z maakt het ongedaan).',
       trimmedOther: '{n} kaders bijgesneden (Ctrl+Z maakt het ongedaan).',
       nothingToTrim: 'Niets bij te snijden.',
+      restoredOne: 'Eerder werk aan deze screenshot hersteld (1 kader). Ctrl+Z maakt dit ongedaan.',
+      restoredOther:
+        'Eerder werk aan deze screenshot hersteld ({n} kaders). Ctrl+Z maakt dit ongedaan.',
+      appliedOne: 'Project toegepast: 1 kader.',
+      appliedOther: 'Project toegepast: {n} kaders.',
+      projectPending: 'Project gelezen. Open nu de bijbehorende screenshot ({name}).',
+      projectJson: 'Kon het project niet lezen (geen geldige JSON).',
+      notProject: 'Dit is geen project van Webpagina knippen of van de losse Pagina Knipper.',
+      projectSaved: 'Project opgeslagen: {name}.',
     },
   },
   advanced: {
