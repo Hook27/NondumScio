@@ -497,6 +497,51 @@ test.describe('Webpagina knippen', () => {
     expect(downloaded).toBe(false);
   });
 
+  test('stoppen terwijl de tekstherkenning laadt: de melding blijft, de herkenner gaat dicht', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await openTextShot(page);
+    await page.getByLabel(c.output.format).selectOption({ label: c.output.formats.pdf });
+    await page.getByLabel(c.output.ocr).check();
+    const workers = page.workers().length;
+    await page.getByRole('button', { name: c.preview.save, exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: nl.saveDialog.download }).click();
+    // Pas stoppen als de herkenner aan het laden is.
+    const status = page.getByTestId('clip-status');
+    await expect(status).toContainText(c.msg.ocrLoading.split('{p}')[0]!.trim(), SLOW);
+    await page.getByRole('button', { name: c.preview.stop }).click();
+    await expect(status).toHaveText(c.msg.stopped);
+    // De herkenner laadt nog uit, maar wordt daarna gesloten: zijn werker verdwijnt weer.
+    await expect.poll(() => page.workers().length, { timeout: 60_000 }).toBe(workers);
+    // En de voortgang van dat laden heeft "Gestopt" niet overschreven.
+    await expect(status).toHaveText(c.msg.stopped);
+  });
+
+  test('PDF zonder tekstherkenning: stoppen slaat ook niets op', async ({ page }) => {
+    await openTextShot(page);
+    await page.getByLabel(c.output.format).selectOption({ label: c.output.formats.pdf });
+    // Het maken van de afbeelding duurt hier even, zodat er tijd is om te stoppen.
+    await page.evaluate(() => {
+      const toBlob = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (...args) {
+        setTimeout(() => toBlob.apply(this, args), 1500);
+      };
+    });
+    let downloaded = false;
+    page.on('download', () => {
+      downloaded = true;
+    });
+    await page.getByRole('button', { name: c.preview.save, exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: nl.saveDialog.download }).click();
+    const stop = page.getByRole('button', { name: c.preview.stop });
+    await stop.click();
+    // Klaar als de Stoppen-knop weg is; dan mag er niets gedownload zijn.
+    await expect(stop).toBeHidden(SLOW);
+    await expect(page.getByTestId('clip-status')).toHaveText(c.msg.stopped);
+    expect(downloaded).toBe(false);
+  });
+
   test('de coördinaten van de muis laten het beeld niet verspringen', async ({ page }) => {
     // Bij elke vensterbreedte: ook waar de knoppenbalk net op één regel past (daar ging het mis).
     await openScreenshot(page);

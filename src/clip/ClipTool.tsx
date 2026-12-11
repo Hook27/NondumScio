@@ -279,6 +279,7 @@ async function savePdf(
   let engine: Awaited<ReturnType<(typeof import('../pdf/ocr'))['openOcr']>> | null = null;
   try {
     for (const [i, gi] of which.entries()) {
+      signal.throwIfAborted();
       const im = layout.imgs[gi]!;
       const problem = sizeProblem(
         Math.round(im.w * options.scale),
@@ -295,12 +296,19 @@ async function savePdf(
       if (options.ocr) {
         if (!engine) {
           const { openOcr } = await import('../pdf/ocr');
-          engine = await unlessAborted(
-            openOcr((progress) =>
-              say({ key: 'ocrLoading', values: { p: Math.round(progress * 100) } }),
-            ),
-            signal,
-          );
+          const opening = openOcr((progress) => {
+            // Na Stoppen niets meer melden: anders overschrijft het laden "Gestopt".
+            if (!signal.aborted)
+              say({ key: 'ocrLoading', values: { p: Math.round(progress * 100) } });
+          });
+          engine = await unlessAborted(opening, signal).catch((error: unknown) => {
+            // Gestopt tijdens het laden: de herkenner alsnog sluiten zodra hij er is.
+            void opening.then(
+              (late) => late.close(),
+              () => {},
+            );
+            throw error;
+          });
         }
         say({ key: 'recognizing', values: { n: i + 1, total: which.length } });
         // Herkennen op 100 % (beter dan op een kleinere schaal); past dat niet, dan op het beeld zelf.
@@ -314,6 +322,7 @@ async function savePdf(
       }
       pages.push(page);
     }
+    signal.throwIfAborted();
   } catch {
     say(signal.aborted ? { key: 'stopped' } : { key: 'ocrFailed', warn: true });
     return;
@@ -325,6 +334,10 @@ async function savePdf(
     bytes = await pagesToPdf(pages, title);
   } catch {
     say({ key: 'renderFailed', warn: true });
+    return;
+  }
+  if (signal.aborted) {
+    say({ key: 'stopped' });
     return;
   }
   downloadFile(bytes, fileName, 'application/pdf');
