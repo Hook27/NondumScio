@@ -615,6 +615,11 @@ function BoxesPanel() {
           {b.clear}
         </button>
       </div>
+      <Check
+        label={b.autoTrim}
+        checked={s.options.autoTrim}
+        onChange={(checked) => setOption('autoTrim', checked)}
+      />
       <p class="compare-settings__hint">{b.hint}</p>
     </section>
   );

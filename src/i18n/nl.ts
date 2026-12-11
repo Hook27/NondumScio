@@ -1277,6 +1277,7 @@ export const nl = {
       trimOne: 'Witranden bijsnijden (kader)',
       trimAll: 'Witranden bijsnijden (alle)',
       trimTip: 'Lege randen van het gekozen kader, of van alle kaders, wegsnijden',
+      autoTrim: 'Nieuw kader meteen bijsnijden',
       hint: 'Kaders worden in deze volgorde onder elkaar geplakt. Tip: trek één groot kader om het artikel en haal er met Weglaten de advertenties uit.',
     },
     layout: {
@@ -1412,6 +1413,8 @@ export const nl = {
       notImage: 'Dit is geen afbeelding.',
       loadFailed: 'Kon de afbeelding niet openen; misschien is hij te groot voor de browser.',
       boxAdded: 'Kader {n} toegevoegd ({w} × {h}). Versleep de randen om bij te stellen.',
+      boxAddedTrimmed:
+        'Kader {n} toegevoegd en bijgesneden tot de inhoud ({w} × {h}). Ctrl+Z zet de getrokken rand terug.',
       boxRemoved: 'Kader {n} weggehaald.',
       boxMoved: 'Kader verplaatst naar plaats {n}.',
       boxesCleared: 'Alle kaders weggehaald (Ctrl+Z haalt ze terug).',

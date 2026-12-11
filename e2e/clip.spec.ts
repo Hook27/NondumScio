@@ -247,6 +247,8 @@ test.describe('Webpagina knippen', () => {
     await page.keyboard.press('p');
 
     // Een ruim kader met grijs eromheen; bijsnijden laat alleen de tekst (met kleine marge) over.
+    // Hier met de knop, dus eerst "Nieuw kader meteen bijsnijden" uit.
+    await page.getByLabel(c.boxes.autoTrim).uncheck();
     await dragSource(page, [20, 20], [W - 20, H - 20]);
     await expect(boxes(page)).toHaveCount(1);
     await page.getByRole('button', { name: c.boxes.trimOne }).click();
@@ -657,6 +659,59 @@ test.describe('Webpagina knippen', () => {
     await quality.press('Backspace');
     await quality.press('Enter');
     await expect(quality).toHaveValue('40');
+  });
+
+  test('een nieuw kader wordt meteen bijgesneden, met het vinkje uit niet', async ({ page }) => {
+    await openScreenshot(page);
+    await page.getByTestId('clip-viewport').focus();
+    await page.keyboard.press('p');
+    await expect(page.getByLabel(c.boxes.autoTrim)).toBeChecked();
+    /** Plaats en maat van kader n uit de lijst. */
+    const boxAt = async (n: number) =>
+      /(\d+),(\d+) · (\d+)×(\d+)/
+        .exec((await boxes(page).nth(n).textContent()) ?? '')!
+        .slice(1)
+        .map(Number) as [number, number, number, number];
+
+    // Een kader dat 40 px buiten de witte kaart uitsteekt, in het grijs.
+    await dragSource(page, [CARD.x - 40, CARD.y - 40], [CARD.x + CARD.w + 40, CARD.y + 1200]);
+    await expect(boxes(page)).toHaveCount(1);
+    const status = page.getByTestId('clip-status');
+    await expect(status).toContainText('bijgesneden tot de inhoud');
+    const [x, y, w, h] = await boxAt(0);
+    await expect(status).toHaveText(
+      c.msg.boxAddedTrimmed.replace('{n}', '1').replace('{w}', String(w)).replace('{h}', String(h)),
+    );
+    // De tekst begint op x = CARD.x + 30: hooguit 8 px wit erbij, geen grijs.
+    expect(x).toBeGreaterThanOrEqual(CARD.x + 22);
+    expect(x).toBeLessThanOrEqual(CARD.x + 30);
+    expect(x + w).toBeLessThanOrEqual(CARD.x + CARD.w - 22);
+    expect(y).toBeGreaterThan(CARD.y);
+    // De knippen vallen nu tussen de tekstregels (die beginnen om de 40 px, 18 px hoog).
+    const ys = (await cuts(page).allTextContents()).map((t) => Number(/y (\d+)/.exec(t)![1]));
+    expect(ys.length).toBeGreaterThan(0);
+    for (const cy of ys)
+      expect((cy - (CARD.y + 40)) % 40, `knip op y ${cy}`).toBeGreaterThanOrEqual(18);
+
+    // Ctrl+Z zet de getrokken rand terug, met het grijs.
+    await page.keyboard.press('Control+z');
+    await expect(status).toHaveText(c.msg.undone);
+    const [drawnX, , drawnW] = await boxAt(0);
+    expect(drawnX).toBeLessThanOrEqual(CARD.x - 35);
+    expect(drawnX + drawnW).toBeGreaterThanOrEqual(CARD.x + CARD.w + 35);
+
+    // Met het vinkje uit blijft een nieuw kader zoals je het trekt; dat wordt onthouden.
+    await page.getByLabel(c.boxes.autoTrim).uncheck();
+    await dragSource(page, [CARD.x - 40, 3000], [CARD.x + CARD.w + 40, 4000]);
+    await expect(boxes(page)).toHaveCount(2);
+    await expect(status).toContainText('Kader 2 toegevoegd (');
+    await expect(status).not.toContainText('bijgesneden');
+    const [secondX] = await boxAt(1);
+    expect(secondX).toBeLessThanOrEqual(CARD.x - 35);
+    const remembered = await page.evaluate(
+      () => JSON.parse(localStorage.getItem('nondumscio:clip:options')!).autoTrim as boolean,
+    );
+    expect(remembered).toBe(false);
   });
 
   test('Opslaan en Groot voorbeeld blijven onderaan in beeld, ook als je bovenin werkt', async ({

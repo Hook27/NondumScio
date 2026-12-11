@@ -4,6 +4,7 @@ import { browserStorage, type KeyedStorage } from '../lib/storage';
 import { setUnsavedWork } from '../lib/unsavedWarning';
 import { autoCuts, keepValidCuts, makeLayout, makeStrip, RowProfiles, stripKey } from './analysis';
 import type { CaptionBlock } from './caption';
+import { addBox } from './edit';
 import { dateFromName } from './names';
 import { loadAutosave, loadOptions, saveAutosave, saveOptions } from './persist';
 import {
@@ -105,6 +106,7 @@ export const DEFAULT_OPTIONS: ClipOptions = {
   gapBox: 16,
   snap: true,
   trimTop: true,
+  autoTrim: true,
   exactRatio: false,
   caption: false,
   captionFileName: false,
@@ -277,7 +279,11 @@ const snapshot = (s: ClipState): Snapshot => ({
  */
 export function commit(
   change: Partial<ClipState>,
-  options: { before?: Snapshot | ClipState; message?: Message } = {},
+  options: {
+    /** De toestand ervoor, voor Ctrl+Z; meerdere = evenveel stappen terug (de oudste eerst). */
+    before?: Snapshot | ClipState | readonly (Snapshot | ClipState)[];
+    message?: Message;
+  } = {},
 ): void {
   let next: ClipState = { ...state, ...change };
   if (next.image) {
@@ -291,7 +297,10 @@ export function commit(
   if (next.sel !== null && !next.boxes.some((b) => b.id === next.sel)) next.sel = null;
   if (next.selCut !== null && !next.cuts.some((c) => c.id === next.selCut)) next.selCut = null;
   if (options.before) {
-    const undo = [...state.undo, snapshot(options.before as ClipState)].slice(-UNDO_LIMIT);
+    const befores = Array.isArray(options.before) ? options.before : [options.before];
+    const undo = [...state.undo, ...befores.map((b) => snapshot(b as ClipState))].slice(
+      -UNDO_LIMIT,
+    );
     next = { ...next, undo, redo: [] };
   }
   if (options.message) next.message = options.message;
@@ -572,6 +581,39 @@ export function setSource(change: Partial<SourceFields>): void {
 }
 
 /** Witranden bijsnijden: van het gekozen kader, of van alle kaders. */
+/**
+ * Een net getrokken kader toevoegen. Staat "Nieuw kader meteen bijsnijden" aan en valt er iets bij te
+ * snijden, dan gebeurt dat meteen, als eigen stap: Ctrl+Z zet de getrokken rand terug. De getrokken
+ * rand wordt dan niet eerst geanalyseerd (bij een groot kader scheelt dat seconden); ongedaan maken
+ * rekent de knippen opnieuw uit.
+ */
+export function addDrawnBox(box: Box, before: Snapshot | ClipState): void {
+  const now = state;
+  const added = addBox(now.boxes, box);
+  const n = added.index + 1;
+  const trimmed = now.options.autoTrim && reader ? trimBox(reader, box) : null;
+  const change = { sel: box.id, nextId: now.nextId + 1 };
+  if (!trimmed) {
+    commit(
+      { ...change, boxes: added.boxes },
+      { before, message: { key: 'boxAdded', values: { n, w: box.w, h: box.h } } },
+    );
+    return;
+  }
+  const drawn: Snapshot = {
+    boxes: added.boxes,
+    cuts: keepValidCuts(added.boxes, now.cuts),
+    autoCuts: now.autoCuts,
+  };
+  commit(
+    { ...change, boxes: added.boxes.map((b) => (b.id === box.id ? trimmed : b)) },
+    {
+      before: [before, drawn],
+      message: { key: 'boxAddedTrimmed', values: { n, w: trimmed.w, h: trimmed.h } },
+    },
+  );
+}
+
 export function trimBoxes(): void {
   const now = state;
   if (!reader || now.boxes.length === 0) return;
