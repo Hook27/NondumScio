@@ -3696,15 +3696,6 @@ rect.handle {
     overflow: hidden;
   }
 
-  /* Elk vak is het kader voor wat erin absoluut staat (zoals tekst alleen voor schermlezers):
-     anders telt de browser dat mee voor de hele pagina, en krijgt de pagina zelf een schuifbalk. */
-  .workspace.triage .workspace__tools,
-  .workspace.triage .workspace__view,
-  .workspace.clip .workspace__tools,
-  .workspace.clip .workspace__view {
-    position: relative;
-  }
-
   /* De balk blijft staan als je bij ingezoomd voorbeeld of lange tekst omlaag schuift. */
   .workspace__view .plaintext-bar {
     position: sticky;
@@ -3712,9 +3703,12 @@ rect.handle {
     z-index: 2;
   }
 
-  /* Een beetje ruimte rondom, zodat het focuskader niet wordt afgeknipt. */
+  /* Een beetje ruimte rondom, zodat het focuskader niet wordt afgeknipt. Elk vak is ook het kader
+     voor wat erin absoluut staat (zoals tekst alleen voor schermlezers): anders telt de browser dat
+     mee voor de hele pagina, en krijgt die onder een lang vak een lege staart met een schuifbalk. */
   .workspace__tools,
   .workspace__view {
+    position: relative;
     min-height: 0;
     overflow-y: auto;
     padding: 4px 6px 1rem 4px;
