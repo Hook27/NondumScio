@@ -22,6 +22,8 @@ export type OriginalOptions = {
   /** De losse tool kent geen PDF: daar staat dan PNG, met `pdf: true` ernaast. */
   fmt: Exclude<ImageFormat, 'pdf'>;
   pdf?: boolean;
+  /** Ook een eigen sleutel: tekst herkennen bij PDF. */
+  ocr?: boolean;
   q: number;
   scale: string;
   caption: boolean;
@@ -79,6 +81,7 @@ export function makeProject(
       trimTop: options.trimTop,
       fmt: options.format === 'pdf' ? 'png' : options.format,
       pdf: options.format === 'pdf',
+      ocr: options.ocr,
       q: options.quality,
       scale: String(options.scale),
       caption: options.caption,
@@ -153,6 +156,7 @@ export function optionsFromProject(opts: unknown): Partial<ClipOptions> {
     out.format = o.fmt as ImageFormat;
   // Een eigen sleutel, die de losse tool overslaat.
   if (o.pdf === true) out.format = 'pdf';
+  if (isBool(o.ocr)) out.ocr = o.ocr;
   if (isNumber(o.q)) out.quality = clamp(o.q, 40, 100);
   if (isBool(o.caption)) out.caption = o.caption;
   if (isBool(o.capName)) out.captionFileName = o.capName;

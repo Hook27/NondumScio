@@ -47,6 +47,8 @@ export type ClipOptions = {
   caption: boolean;
   captionFileName: boolean;
   format: ImageFormat;
+  /** Bij PDF: de tekst herkennen (OCR) en als onzichtbare laag over het beeld zetten. */
+  ocr: boolean;
   /** Kwaliteit voor JPEG en WebP, in procenten. */
   quality: number;
   /** De schaal van de uitvoer: 1 = 100 %. */

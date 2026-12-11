@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
 import { downloadVia, messages, openPage, SLOW } from './helpers';
+import { textOf } from './redact-helpers';
 
 /**
  * Webpagina knippen: een lange screenshot openen, een kader om het artikel trekken, een advertentie
@@ -82,6 +83,44 @@ async function dragSource(page: Page, a: [number, number], b: [number, number]) 
 
 const boxes = (page: Page) => page.getByRole('list', { name: c.boxes.list }).getByRole('listitem');
 const cuts = (page: Page) => page.getByRole('list', { name: c.cuts.list }).getByRole('listitem');
+
+/** Een korte "screenshot" met echte woorden (om te herkennen), geopend en met een kader eromheen. */
+async function openTextShot(page: Page) {
+  await openPage(page, '/#/advanced/clip', { lang: 'nl' });
+  const base64 = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1000;
+    canvas.height = 700;
+    const x = canvas.getContext('2d')!;
+    x.fillStyle = '#ffffff';
+    x.fillRect(0, 0, 1000, 700);
+    x.fillStyle = '#111111';
+    x.font = '34px Arial, sans-serif';
+    const lines = [
+      'Rechtbank Amsterdam',
+      'De kantonrechter doet uitspraak',
+      'in de zaak over de huur van',
+      'een woning aan de Keizersgracht.',
+    ];
+    lines.forEach((line, i) => x.fillText(line, 80, 120 + i * 70));
+    return canvas.toDataURL('image/png').split(',')[1]!;
+  });
+  await page.locator('#clip-file').setInputFiles({
+    name: 'webpagina.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(base64, 'base64'),
+  });
+  await expect(page.getByTestId('clip-sha')).toBeVisible(SLOW);
+  await page.getByTestId('clip-viewport').focus();
+  await page.keyboard.press('p');
+  const stage = (await page.locator('.clip-stage').boundingBox())!;
+  const zoom = stage.width / 1000;
+  await page.mouse.move(stage.x + 40 * zoom, stage.y + 50 * zoom);
+  await page.mouse.down();
+  await page.mouse.move(stage.x + 960 * zoom, stage.y + 450 * zoom, { steps: 6 });
+  await page.mouse.up();
+  await expect(boxes(page)).toHaveCount(1);
+}
 
 test.describe('Webpagina knippen', () => {
   test.beforeEach(({ isMobile }) => {
@@ -416,6 +455,46 @@ test.describe('Webpagina knippen', () => {
     }
     expect(doc.getTitle()).toBe('https://www.ad.nl/binnenland/artikel');
     await expect(page.getByTestId('clip-status')).toContainText('ad-nl_2026-11-14.pdf');
+  });
+
+  test('PDF met tekstherkenning: de woorden zijn in de PDF te vinden', async ({ page }) => {
+    test.setTimeout(120_000);
+    await openTextShot(page);
+    await page.getByLabel(c.output.format).selectOption({ label: c.output.formats.pdf });
+    await expect(page.getByLabel(c.output.ocr)).not.toBeChecked();
+    await page.getByLabel(c.output.ocr).check();
+    await expect(page.getByText(c.output.ocrHint)).toBeVisible();
+
+    await page.getByRole('button', { name: c.preview.save, exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 90_000 }),
+      dialog.getByRole('button', { name: nl.saveDialog.download }).click(),
+    ]);
+    const text = (await textOf(await readFile((await download.path())!))).join(' ');
+    for (const word of ['Rechtbank', 'Amsterdam', 'uitspraak', 'kantonrechter']) {
+      expect(text).toContain(word);
+    }
+    await expect(page.getByTestId('clip-status')).toContainText('webpagina.pdf');
+  });
+
+  test('PDF met tekstherkenning: stoppen slaat niets op', async ({ page }) => {
+    test.setTimeout(60_000);
+    await openTextShot(page);
+    await page.getByLabel(c.output.format).selectOption({ label: c.output.formats.pdf });
+    await page.getByLabel(c.output.ocr).check();
+    let downloaded = false;
+    page.on('download', () => {
+      downloaded = true;
+    });
+    await page.getByRole('button', { name: c.preview.save, exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: nl.saveDialog.download }).click();
+    await page.getByRole('button', { name: c.preview.stop }).click();
+    await expect(page.getByTestId('clip-status')).toHaveText(c.msg.stopped);
+    await expect(page.getByRole('button', { name: c.preview.stop })).toBeHidden();
+    await expect(page.getByRole('button', { name: c.preview.save, exact: true })).toBeEnabled();
+    await page.waitForTimeout(500);
+    expect(downloaded).toBe(false);
   });
 
   test('de coördinaten van de muis laten het beeld niet verspringen', async ({ page }) => {

@@ -15,7 +15,7 @@ import { ClipViewer, removeBox, removeCut, scrollToSource } from './ClipViewer';
 import { swapBox } from './edit';
 import { FORMATS, suggestName } from './names';
 import { captionBlock, captionParts, type CaptionBlock } from './caption';
-import { pagesToPdf, pdfTitle } from './pdf';
+import { ocrDpi, pagesToPdf, pdfTitle, type PdfPage } from './pdf';
 import { canvasMeasure, encode, renderImage } from './render';
 import {
   answerMismatch,
@@ -55,6 +55,8 @@ export function ClipTool() {
   const s = useClipState();
   const [ask, saveDialog] = useSaveDialog();
   const [preview, setPreview] = useState(false);
+  // Tijdens het maken van een PDF met tekstherkenning: om te kunnen stoppen.
+  const [stopper, setStopper] = useState<AbortController | null>(null);
   const caption = useCaption();
   const layout = s.image ? currentLayout(s, caption) : null;
 
@@ -100,7 +102,19 @@ export function ClipTool() {
         // PDF: één bestand met een pagina per afbeelding.
         if (now.options.format === 'pdf') {
           const title = pdfTitle(now.source.url, now.image!.name);
-          void savePdf(now.image!, current, now.options, which, fileName, title);
+          const controller = new AbortController();
+          // Het grote voorbeeld dicht, zodat Stoppen bereikbaar is.
+          setPreview(false);
+          setStopper(controller);
+          void savePdf(
+            now.image!,
+            current,
+            now.options,
+            which,
+            fileName,
+            title,
+            controller.signal,
+          ).finally(() => setStopper(null));
           return;
         }
         const name = withoutExtension(fileName, extension);
@@ -154,9 +168,23 @@ export function ClipTool() {
               >
                 {t.clip.preview.open}
               </button>
-              <button type="button" class="button" disabled={!layout} onClick={() => save()}>
+              <button
+                type="button"
+                class="button"
+                disabled={!layout || stopper !== null}
+                onClick={() => save()}
+              >
                 {t.clip.preview.save}
               </button>
+              {stopper && (
+                <button
+                  type="button"
+                  class="button button--secondary"
+                  onClick={() => stopper.abort()}
+                >
+                  {t.clip.preview.stop}
+                </button>
+              )}
             </div>
           </section>
         )}
@@ -243,45 +271,102 @@ async function savePdf(
   which: number[],
   fileName: string,
   title: string,
+  signal: AbortSignal,
 ): Promise<void> {
   say({ key: 'saving' });
   await new Promise((resolve) => setTimeout(resolve, 30));
-  const pngs: Uint8Array[] = [];
-  for (const gi of which) {
-    const im = layout.imgs[gi]!;
-    const problem = sizeProblem(
-      Math.round(im.w * options.scale),
-      Math.round(im.h * options.scale),
-      options.format,
-    );
-    if (problem) {
-      say({ key: 'tooBig', values: { n: gi + 1, why: problem }, warn: true });
-      return;
+  const pages: PdfPage[] = [];
+  let engine: Awaited<ReturnType<(typeof import('../pdf/ocr'))['openOcr']>> | null = null;
+  try {
+    for (const [i, gi] of which.entries()) {
+      const im = layout.imgs[gi]!;
+      const problem = sizeProblem(
+        Math.round(im.w * options.scale),
+        Math.round(im.h * options.scale),
+        options.format,
+      );
+      if (problem) {
+        say({ key: 'tooBig', values: { n: gi + 1, why: problem }, warn: true });
+        return;
+      }
+      const shot = await pngOf(image, layout, gi, options.scale);
+      if (!shot) return;
+      const page: PdfPage = { png: shot.png, width: shot.width, height: shot.height };
+      if (options.ocr) {
+        if (!engine) {
+          const { openOcr } = await import('../pdf/ocr');
+          engine = await unlessAborted(
+            openOcr((progress) =>
+              say({ key: 'ocrLoading', values: { p: Math.round(progress * 100) } }),
+            ),
+            signal,
+          );
+        }
+        say({ key: 'recognizing', values: { n: i + 1, total: which.length } });
+        // Herkennen op 100 % (beter dan op een kleinere schaal); past dat niet, dan op het beeld zelf.
+        const full = options.scale === 1 ? shot : await pngOf(image, layout, gi, 1, true);
+        const source = full ?? shot;
+        page.words = await unlessAborted(
+          engine.recognize(source.png, ocrDpi(shot.width, shot.height, source.width)),
+          signal,
+        );
+        page.ocrWidth = source.width;
+      }
+      pages.push(page);
     }
-    const canvas = renderImage(image.el, layout, gi, options.scale);
-    if (!canvas) {
-      say({ key: 'renderFailed', warn: true });
-      return;
-    }
-    const blob = await encode(canvas, 'pdf', options.quality);
-    canvas.width = 0;
-    canvas.height = 0;
-    if (!blob) {
-      say({ key: 'encodeFailed', warn: true });
-      return;
-    }
-    pngs.push(new Uint8Array(await blob.arrayBuffer()));
+  } catch {
+    say(signal.aborted ? { key: 'stopped' } : { key: 'ocrFailed', warn: true });
+    return;
+  } finally {
+    engine?.close();
   }
   let bytes: Uint8Array;
   try {
-    bytes = await pagesToPdf(pngs, title);
+    bytes = await pagesToPdf(pages, title);
   } catch {
     say({ key: 'renderFailed', warn: true });
     return;
   }
   downloadFile(bytes, fileName, 'application/pdf');
-  say({ key: 'savedPdf', values: { name: fileName, size: bytes.length, n: pngs.length } });
+  say({ key: 'savedPdf', values: { name: fileName, size: bytes.length, n: pages.length } });
   if (which.length === layout.imgs.length) markSaved();
+}
+
+/**
+ * Afbeelding `index` als PNG op schaal `scale`, met de maat in beeldpunten. Lukt het niet, dan een
+ * melding en null (met `quiet` geen melding: dan is het een extra die ook mag ontbreken).
+ */
+async function pngOf(
+  image: ClipImage,
+  layout: Layout,
+  index: number,
+  scale: number,
+  quiet = false,
+): Promise<{ png: Uint8Array; width: number; height: number } | null> {
+  const canvas = renderImage(image.el, layout, index, scale);
+  if (!canvas) {
+    if (!quiet) say({ key: 'renderFailed', warn: true });
+    return null;
+  }
+  const { width, height } = canvas;
+  const blob = await encode(canvas, 'pdf', 100);
+  canvas.width = 0;
+  canvas.height = 0;
+  if (!blob) {
+    if (!quiet) say({ key: 'encodeFailed', warn: true });
+    return null;
+  }
+  return { png: new Uint8Array(await blob.arrayBuffer()), width, height };
+}
+
+/** Wacht op `promise`, maar geeft meteen op als er gestopt wordt. */
+function unlessAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    if (signal.aborted) return stop();
+    signal.addEventListener('abort', stop, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
 }
 
 /** De melding onderaan: wat er net gebeurd is, of wat er misging. */
@@ -804,7 +889,17 @@ function OutputPanel() {
           ))}
         </select>
       </div>
-      {o.format === 'pdf' && <p class="compare-settings__hint">{out.pdfHint}</p>}
+      {o.format === 'pdf' && (
+        <>
+          <p class="compare-settings__hint">{out.pdfHint}</p>
+          <Check
+            label={out.ocr}
+            checked={o.ocr}
+            onChange={(checked) => setOption('ocr', checked)}
+          />
+          {o.ocr && <p class="compare-settings__hint">{out.ocrHint}</p>}
+        </>
+      )}
       {o.format !== 'png' && o.format !== 'pdf' && (
         <NumberField
           label={out.quality}
