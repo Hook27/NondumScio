@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { paintedImage } from './testImage';
 import { trimBox } from './trim';
-import type { Box } from './types';
+import type { Box, PixelSource } from './types';
 
 const GRAY = [233, 236, 239] as const;
 const WHITE = [255, 255, 255] as const;
@@ -65,6 +65,27 @@ describe('witranden bijsnijden', () => {
   it('niets bij te snijden: null', () => {
     // Precies om de tekst: rij 100 tot en met 885, kolom 140 tot en met 459.
     expect(trimBox(page, box(140, 100, 320, 786))).toBeNull();
+  });
+
+  it('leest bij een groot kader alleen de randen, niet het hele kader', () => {
+    // Een lang artikel, ruim omkaderd: 40 px grijs en 40 px wit naast de tekst (80–1419).
+    const long = paintedImage((x, y) => {
+      if (x < 40 || x >= 1460 || y < 40 || y >= 19960) return GRAY;
+      const text = x >= 80 && x < 1420 && y >= 90 && y < 19900 && y % 30 < 16 && x % 7 < 5;
+      return text ? INK : WHITE;
+    });
+    let pixels = 0;
+    const counted: PixelSource = (x, y, w, h) => {
+      pixels += w * h;
+      return long(x, y, w, h);
+    };
+    const out = trimBox(counted, box(0, 0, 1500, 20000))!;
+    // De tekst: x 80 tot en met 1418 (x % 7 < 5), vanaf y 90. Precies 8 px wit eromheen.
+    expect(out.x).toBe(72);
+    expect(out.x + out.w).toBe(1427);
+    expect(out.y).toBe(82);
+    // Alleen stroken langs de randen: vroeger werd elke ronde (hier drie) het hele kader gelezen.
+    expect(pixels).toBeLessThan(1500 * 20000 * 0.25);
   });
 
   it('blijft binnen het oude kader', () => {

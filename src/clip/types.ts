@@ -41,6 +41,8 @@ export type ClipOptions = {
   snap: boolean;
   /** Lege rijen boven- en onderaan elke kolom weghalen. */
   trimTop: boolean;
+  /** Een net getrokken kader meteen bijsnijden tot de inhoud (alleen een voorkeur, niet in een project). */
+  autoTrim: boolean;
   /** Precies de gewenste verhouding, aangevuld met wit. */
   exactRatio: boolean;
   /** Een bronvermelding onder de afbeelding, en of de naam van de screenshot erin staat. */

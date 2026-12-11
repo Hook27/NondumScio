@@ -20,7 +20,12 @@ export function loadOptions(defaults: ClipOptions, storage: KeyedStorage | null)
   if (!raw) return defaults;
   try {
     // Zelfde vorm als de keuzes in een project, zodat er één controle is op soort en grenzen.
-    return { ...defaults, ...optionsFromProject(JSON.parse(raw)) };
+    const parsed: unknown = JSON.parse(raw);
+    const options = { ...defaults, ...optionsFromProject(parsed) };
+    // Alleen een voorkeur, die niet in een project staat.
+    const autoTrim = (parsed as { autoTrim?: unknown } | null)?.autoTrim;
+    if (typeof autoTrim === 'boolean') options.autoTrim = autoTrim;
+    return options;
   } catch {
     return defaults;
   }
@@ -41,6 +46,7 @@ export function saveOptions(options: ClipOptions, storage: KeyedStorage | null):
     gapBox: o.gapBox,
     snap: o.snap,
     trimTop: o.trimTop,
+    autoTrim: o.autoTrim,
     fmt: o.format === 'pdf' ? 'png' : o.format,
     pdf: o.format === 'pdf',
     ocr: o.ocr,

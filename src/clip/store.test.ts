@@ -3,6 +3,7 @@ import { limitedStorage } from '../lib/testStorage';
 import { unsavedSources } from '../lib/unsavedWarning';
 import { toStrip } from './analysis';
 import {
+  addDrawnBox,
   closeImage,
   commit,
   currentLayout,
@@ -188,6 +189,49 @@ describe('stap 2: bijsnijden en bronvermelding', () => {
     expect(getClipState().boxes).toEqual([box(1, 0, 0, W, 3000), box(2, 0, 3000, W, 3000)]);
   });
 
+  it('een nieuw getrokken kader wordt meteen bijgesneden; Ctrl+Z zet de getrokken rand terug', () => {
+    openPage();
+    const drawn = box(1, 0, 0, W, H);
+    addDrawnBox(drawn, getClipState());
+    const s = getClipState();
+    const trimmed = s.boxes[0]!;
+    expect(trimmed.id).toBe(1);
+    expect(trimmed.x).toBeGreaterThanOrEqual(112);
+    expect(trimmed.x + trimmed.w).toBeLessThanOrEqual(288);
+    expect(s.sel).toBe(1);
+    expect(s.message).toEqual({
+      key: 'boxAddedTrimmed',
+      values: { n: 1, w: trimmed.w, h: trimmed.h },
+    });
+    // De knippen vallen op witregels van het bijgesneden kader.
+    const strip = currentStrip()!;
+    expect(s.cuts.length).toBeGreaterThan(0);
+    for (const cut of s.cuts) expect(strip.blank[toStrip(strip, cut)!]).toBe(1);
+    // Twee stappen: eerst de getrokken rand terug, dan het kader weg.
+    undo();
+    expect(getClipState().boxes).toEqual([drawn]);
+    undo();
+    expect(getClipState().boxes).toEqual([]);
+    redo();
+    redo();
+    expect(getClipState().boxes).toEqual([trimmed]);
+  });
+
+  it('met het vinkje uit, of zonder iets bij te snijden: het kader blijft zoals getrokken', () => {
+    openPage();
+    setOption('autoTrim', false);
+    addDrawnBox(box(1, 0, 0, W, 3000), getClipState());
+    expect(getClipState().boxes).toEqual([box(1, 0, 0, W, 3000)]);
+    expect(getClipState().message.key).toBe('boxAdded');
+    setOption('autoTrim', true);
+    // Precies om de tekst (kolom 120–279, rij 3150–4149): niets bij te snijden, één stap.
+    const steps = getClipState().undo.length;
+    addDrawnBox(box(2, 120, 3150, 160, 1000), getClipState());
+    expect(getClipState().boxes).toContainEqual(box(2, 120, 3150, 160, 1000));
+    expect(getClipState().message.key).toBe('boxAdded');
+    expect(getClipState().undo.length).toBe(steps + 1);
+  });
+
   it('de datum komt uit de bestandsnaam, anders vandaag; URL en notitie beginnen leeg', () => {
     openPage();
     expect(getClipState().source).toEqual({ url: '', note: '', date: '2026-11-14' });
@@ -266,11 +310,15 @@ describe('stap 3: bewaren, herstellen en projecten', () => {
     setClipStorage(storage);
     setOption('ratio', 0.7071);
     setOption('caption', true);
+    setOption('autoTrim', false);
+    // Alleen een voorkeur: niet in een project.
+    expect(currentProject()!.opts).not.toHaveProperty('autoTrim');
     resetClip();
     setClipStorage(storage);
     loadRememberedOptions();
     expect(getClipState().options.ratio).toBe(0.7071);
     expect(getClipState().options.caption).toBe(true);
+    expect(getClipState().options.autoTrim).toBe(false);
   });
 
   it('een project zonder screenshot wacht tot de screenshot open is', async () => {

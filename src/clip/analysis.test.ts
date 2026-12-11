@@ -29,6 +29,7 @@ const OPTIONS: ClipOptions = {
   gapBox: 16,
   snap: true,
   trimTop: true,
+  autoTrim: true,
   exactRatio: false,
   caption: false,
   captionFileName: false,

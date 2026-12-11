@@ -5,7 +5,6 @@ import { useI18n } from '../i18n/LanguageContext';
 import { useShortcuts } from '../lib/useShortcuts';
 import { snapSourceY, sortedCuts } from './analysis';
 import {
-  addBox,
   boundsOf,
   boxAt,
   cutAt,
@@ -17,6 +16,7 @@ import {
   type Handle,
 } from './edit';
 import {
+  addDrawnBox,
   commit,
   currentStrip,
   getClipState,
@@ -459,14 +459,8 @@ export function ClipViewer({ image, onSave }: { image: ClipImage; onSave: () => 
           w: Math.round(r.w),
           h: Math.round(r.h),
         };
-        const added = addBox(now.boxes, box);
-        commit(
-          { boxes: added.boxes, sel: box.id, nextId: now.nextId + 1 },
-          {
-            before: d.before,
-            message: { key: 'boxAdded', values: { n: added.index + 1, w: box.w, h: box.h } },
-          },
-        );
+        // Toevoegen, en (als dat aan staat) meteen bijsnijden.
+        addDrawnBox(box, d.before);
       }
     } else if (d.kind === 'cutOut') {
       const r = normRect(d.p0, d.p1);

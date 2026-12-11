@@ -1259,6 +1259,7 @@ export const en: Messages = {
       trimOne: 'Trim white edges (box)',
       trimAll: 'Trim white edges (all)',
       trimTip: 'Cut away the empty edges of the selected box, or of all boxes',
+      autoTrim: 'Trim a new box right away',
       hint: 'Boxes are pasted below each other in this order. Tip: draw one big box around the article and take the ads out with Leave out.',
     },
     layout: {
@@ -1394,6 +1395,8 @@ export const en: Messages = {
       notImage: 'This is not an image.',
       loadFailed: 'Could not open the image; it may be too large for the browser.',
       boxAdded: 'Box {n} added ({w} × {h}). Drag the edges to adjust.',
+      boxAddedTrimmed:
+        'Box {n} added and trimmed to its content ({w} × {h}). Ctrl+Z restores the edges you drew.',
       boxRemoved: 'Box {n} removed.',
       boxMoved: 'Box moved to position {n}.',
       boxesCleared: 'All boxes removed (Ctrl+Z brings them back).',
