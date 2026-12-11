@@ -3,7 +3,20 @@ import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { makePng } from '../pdf/testPng';
 import type { OcrWord } from '../pdf/ocrText';
-import { a4Place, ocrDpi, pagesToPdf, pdfTitle, wordsOnPage } from './pdf';
+import { autoCuts, makeLayout, makeStrip, RowProfiles } from './analysis';
+import {
+  a4Place,
+  ocrDpi,
+  pagesToPdf,
+  pdfTextSize,
+  pdfTitle,
+  textPointsOnA4,
+  TOO_SMALL_PT,
+  wordsOnPage,
+} from './pdf';
+import { DEFAULT_OPTIONS } from './store';
+import { fakeImage, lines } from './testImage';
+import type { Box, ClipOptions } from './types';
 
 const page = (w: number, h: number, words?: OcrWord[], ocrWidth?: number) => ({
   png: makePng(w, h),
@@ -115,5 +128,51 @@ describe('PDF met herkende tekst (OCR)', () => {
   it('de resolutie voor de herkenning volgt de maat op het papier', () => {
     // 842 punten breed = 11,69 inch; 1684 beeldpunten = 144 per inch.
     expect(ocrDpi(300, 200, 1684)).toBe(144);
+  });
+});
+
+describe('tekstgrootte op A4', () => {
+  /** Een lang artikel van W breed, met regels van `line` px en half zo veel wit ertussen. */
+  function article(W: number, H: number, line: number) {
+    const img = fakeImage(W, { text: lines(0, H, line, line / 2) });
+    const boxes: Box[] = [{ id: 1, x: 0, y: 0, w: W, h: H }];
+    return { strip: makeStrip(boxes, 16, new RowProfiles(img.read, H))!, boxes };
+  }
+  const layoutOf = (a: ReturnType<typeof article>, o: ClipOptions) =>
+    makeLayout(a.strip, a.boxes, autoCuts(a.strip, o, 2), o)!;
+  const many = (perImg: number): ClipOptions => ({ ...DEFAULT_OPTIONS, mode: 'many', perImg });
+
+  it('één afbeelding van een lang artikel: te klein, met een voorstel van zo min mogelijk pagina’s', () => {
+    const a = article(600, 9000, 20);
+    const size = pdfTextSize(layoutOf(a, DEFAULT_OPTIONS), a.boxes, DEFAULT_OPTIONS)!;
+    expect(size.points).toBeLessThan(TOO_SMALL_PT);
+    const advice = size.advice!;
+    expect(advice.points).toBeGreaterThanOrEqual(8);
+    expect(advice.pages).toBe(layoutOf(a, many(advice.perImg)).imgs.length);
+    // Eén kolom meer per afbeelding haalt de 8 pt niet meer.
+    expect(textPointsOnA4(layoutOf(a, many(advice.perImg + 1)), 20)).toBeLessThan(8);
+  });
+
+  it('groot genoeg: geen waarschuwing en geen voorstel', () => {
+    const a = article(600, 9000, 20);
+    const size = pdfTextSize(layoutOf(a, many(2)), a.boxes, many(2))!;
+    expect(size.points).toBeGreaterThanOrEqual(TOO_SMALL_PT);
+    expect(size.advice).toBeNull();
+  });
+
+  it('hangt niet af van de scherpte van de screenshot (1× of 2×)', () => {
+    const one = article(600, 9000, 20);
+    const two = article(1200, 18000, 40);
+    const at = (a: ReturnType<typeof article>) =>
+      pdfTextSize(layoutOf(a, DEFAULT_OPTIONS), a.boxes, DEFAULT_OPTIONS)!.points;
+    expect(Math.abs(at(two) - at(one))).toBeLessThan(0.5);
+  });
+
+  it('zonder gewone tekstregels (alleen een foto): niets', () => {
+    const img = fakeImage(600, { text: [[0, 3000]] });
+    const boxes: Box[] = [{ id: 1, x: 0, y: 0, w: 600, h: 3000 }];
+    const strip = makeStrip(boxes, 16, new RowProfiles(img.read, 3000))!;
+    const layout = makeLayout(strip, boxes, autoCuts(strip, DEFAULT_OPTIONS, 2), DEFAULT_OPTIONS)!;
+    expect(pdfTextSize(layout, boxes, DEFAULT_OPTIONS)).toBeNull();
   });
 });

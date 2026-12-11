@@ -232,6 +232,31 @@ export function autoCuts(strip: Strip, o: ClipOptions, nextId: number): Cut[] {
   });
 }
 
+/** Zoveel tekstregels moeten er minstens zijn om van een gewone regelhoogte te spreken. */
+const MIN_LINES = 5;
+
+/**
+ * De gewone hoogte van een tekstregel in de screenshot (beeldpunten): de mediaan van de stukken
+ * tussen twee witregels van 3 tot 200 px. Koppen zijn er te weinig om mee te tellen, foto's en grote
+ * vlakken vallen buiten de grens. `null` als er te weinig tekst is (bijvoorbeeld alleen een foto).
+ */
+export function lineHeight(strip: Strip): number | null {
+  const runs: number[] = [];
+  let start = -1;
+  for (let i = 0; i <= strip.H; i++) {
+    const ink = i < strip.H && !strip.blank[i];
+    if (ink && start < 0) start = i;
+    if (!ink && start >= 0) {
+      const length = i - start;
+      if (length >= 3 && length <= 200) runs.push(length);
+      start = -1;
+    }
+  }
+  if (runs.length < MIN_LINES) return null;
+  runs.sort((a, b) => a - b);
+  return runs[runs.length >> 1]!;
+}
+
 /** Knippen waarvan het kader weg is, of die buiten hun kader vallen, gaan weg. */
 export function keepValidCuts(boxes: readonly Box[], cuts: readonly Cut[]): Cut[] {
   return cuts.filter((c) => {

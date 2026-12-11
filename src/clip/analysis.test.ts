@@ -5,6 +5,7 @@ import {
   columnsOf,
   fromStrip,
   keepValidCuts,
+  lineHeight,
   makeLayout,
   makeStrip,
   piecesOf,
@@ -335,5 +336,27 @@ describe('te groot voor de browser', () => {
     expect(sizeProblem(20000, 20000, 'png')).toBe('area');
     expect(sizeProblem(17000, 100, 'webp')).toBe('webp');
     expect(sizeProblem(17000, 100, 'jpeg')).toBeNull();
+  });
+});
+
+describe('regelhoogte', () => {
+  it('de gewone hoogte van een tekstregel, ook met koppen en een foto ertussen', () => {
+    // Regels van 20 px, twee koppen van 44 px en een "foto" van 400 px.
+    const text: [number, number][] = [
+      ...lines(0, 900, 20, 10),
+      [950, 994],
+      [1050, 1094],
+      [1150, 1550],
+      ...lines(1600, 2000, 20, 10),
+    ];
+    const img = fakeImage(300, { text });
+    const strip = makeStrip([box(1, 0, 0, 300, 2000)], 16, new RowProfiles(img.read, 2000))!;
+    expect(lineHeight(strip)).toBe(20);
+  });
+
+  it('te weinig tekst (een foto met drie regels): geen regelhoogte', () => {
+    const img = fakeImage(300, { text: [[100, 500], ...lines(600, 700, 20, 10)] });
+    const strip = makeStrip([box(1, 0, 0, 300, 800)], 16, new RowProfiles(img.read, 800))!;
+    expect(lineHeight(strip)).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { useI18n } from '../i18n/LanguageContext';
 import { format } from '../i18n/format';
 import { sizeProblem } from './analysis';
+import { TOO_SMALL_PT, type pdfTextSize } from './pdf';
 import { renderImage } from './render';
 import type { ClipImage } from './store';
 import type { ClipOptions, Layout } from './types';
@@ -72,10 +73,23 @@ export function Thumbs({
 }
 
 /** Aantal kolommen en afbeeldingen, en per afbeelding de maat (met een waarschuwing als te groot). */
-export function Summary({ layout, options }: { layout: Layout; options: ClipOptions }) {
+export function Summary({
+  layout,
+  options,
+  pdf,
+  onAdvice,
+}: {
+  layout: Layout;
+  options: ClipOptions;
+  /** Bij PDF: de tekstgrootte op A4 en eventueel een voorstel. */
+  pdf?: ReturnType<typeof pdfTextSize>;
+  onAdvice?: (perImg: number) => void;
+}) {
   const { t, language } = useI18n();
   const ratio = (w: number, h: number) =>
     (w / h).toLocaleString(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const points = (pt: number) => pt.toLocaleString(language, { maximumFractionDigits: 1 });
+  const advice = pdf?.advice;
   const p = t.clip.preview;
   const n = layout.cols.length;
   const count = layout.imgs.length;
@@ -103,6 +117,37 @@ export function Summary({ layout, options }: { layout: Layout; options: ClipOpti
           </p>
         );
       })}
+      {pdf && (
+        <p data-testid="clip-pdf-text">
+          {format(p.pdfText, { pt: points(pdf.points) })}
+          {pdf.points < TOO_SMALL_PT && (
+            <span class="clip-summary__warn">
+              {' — '}
+              {p.pdfTooSmall}
+            </span>
+          )}
+        </p>
+      )}
+      {advice && onAdvice && (
+        <div class="clip-summary__advice">
+          <p>
+            {format(p.pdfAdvice, {
+              cols: format(advice.perImg === 1 ? p.columnsOne : p.columnsOther, {
+                n: advice.perImg,
+              }),
+              pt: points(advice.points),
+              pages: format(advice.pages === 1 ? p.pagesOne : p.pagesOther, { n: advice.pages }),
+            })}
+          </p>
+          <button
+            type="button"
+            class="button button--secondary"
+            onClick={() => onAdvice(advice.perImg)}
+          >
+            {p.pdfApply}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
