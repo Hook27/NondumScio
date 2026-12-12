@@ -7,9 +7,24 @@ Live: https://pdf.nondumsc.io/ (wordt automatisch bijgewerkt na elke merge naar 
 
 Elke pull request krijgt een live voorbeeld op `https://preview.nondumsc.io/pr-preview/pr-<nummer>/`; de link staat als opmerking bij de PR en het voorbeeld verdwijnt weer zodra de PR is gesloten. Het voorbeeld draait op een eigen adres, zodat het niet bij wat de echte site in de browser opslaat.
 
-Hosting: de workflow `deploy.yml` bouwt de echte site naar de branch `gh-pages` en de voorbeelden naar de branch `gh-previews`. Een eigen server (VPS met Caddy) haalt beide elke 2 minuten op en serveert ze; GitHub Pages wordt niet meer gebruikt. Alleen de uitrol na een merge naar `main` schrijft naar `gh-pages`, met een deploy key uit de omgeving `productie`; de jobs van een PR kunnen daar niet bij. De security-headers, waaronder de Content-Security-Policy, staan in de serverinstellingen en niet in deze repo. Een nieuw script dus altijd als los bestand laden, nooit inline (zie `public/theme-init.js`).
-
 Status: in aanbouw. Zie [CLAUDE.md](CLAUDE.md) voor de werkafspraak.
+
+## Van wijziging tot live
+
+1. **Een wijziging.** De ontwikkelaar (Claude, als `sinker27`) werkt op een eigen branch en opent een pull request op GitHub.
+2. **Vanzelf een voorbeeld.** GitHub bouwt de site met die wijziging en zet hem op een aparte plek. Een paar minuten later is hij te bekijken op `https://preview.nondumsc.io/pr-preview/pr-<nummer>/`; de link staat ook als opmerking bij de PR. Het voorbeeld draait op een eigen adres, en kan dus niet bij wat de echte site in de browser heeft opgeslagen.
+3. **Beoordelen en mergen.** De projectleider (Jörg, als `Hook27`) kijkt naar het voorbeeld en de groene checks, en merget zelf als het goed is.
+4. **De echte site wordt bijgewerkt.** Na de merge bouwt GitHub de definitieve versie. Alleen die ene stap mag de echte site bijwerken, met een eigen sleutel (de deploy key) die alleen vanaf `main` werkt.
+5. **De eigen server zet het live.** De server haalt elke 2 minuten de nieuwste versie op. GitHub controleert daarna zelf of de nieuwe versie echt op https://pdf.nondumsc.io/ staat (de rooktest).
+6. **Opruimen gaat vanzelf.** Wordt een PR gesloten, dan verdwijnt ook het voorbeeld.
+
+Wat dit beschermt:
+
+- Alleen die ene uitrolstap kan iets op de echte site zetten: de ontwikkelaar niet, en de code in een PR ook niet. Dat is getest: pushes van `sinker27` worden geweigerd, die van de uitrolstap gaan door.
+- De echte site staat op een eigen server in plaats van op GitHub Pages.
+- De browser dwingt af dat de site nergens anders verbinding mee maakt (Content-Security-Policy), zodat "er wordt niets geüpload" echt gegarandeerd is.
+
+Technisch: de workflow `deploy.yml` bouwt de echte site naar de branch `gh-pages` en de voorbeelden naar de branch `gh-previews`. Een eigen server (VPS met Caddy) haalt beide elke 2 minuten op en serveert ze; GitHub Pages wordt niet meer gebruikt. Alleen de uitrol na een merge naar `main` schrijft naar `gh-pages`, met een deploy key uit de omgeving `productie`; de ruleset `protect-gh-pages` laat alleen die deploy key toe. De security-headers, waaronder de Content-Security-Policy, staan in de serverinstellingen en niet in deze repo. Een nieuw script dus altijd als los bestand laden, nooit inline (zie `public/theme-init.js`).
 
 ## Hoe een PDF wordt geopend
 
