@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 const PORT = 4173;
 
 // Met BASE_URL draaien de tests tegen een bestaande site, bijvoorbeeld een PR-voorbeeld:
-// BASE_URL=https://pdf.nondumsc.io/pr-preview/pr-14/ npm run e2e
+// BASE_URL=https://preview.nondumsc.io/pr-preview/pr-14/ npm run e2e
 const external = process.env.BASE_URL;
 
 // De browsertests draaien tegen de échte productiebuild (`vite preview`), niet

@@ -20,7 +20,7 @@ type Preferences = { lang?: Language; theme?: Theme };
 /**
  * Maakt van een app-adres ("/" of "/#/merge") een pad ten opzichte van de basis-URL.
  * Zo werken de tests ook als de site in een submap staat, zoals een PR-voorbeeld
- * (https://pdf.nondumsc.io/pr-preview/pr-14/): "/" zou daar naar de hoofdsite wijzen.
+ * (https://preview.nondumsc.io/pr-preview/pr-14/): "/" zou daar naar de hoofdmap wijzen.
  */
 export function url(path: string): string {
   return `.${path}`;
