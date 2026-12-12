@@ -7,6 +7,8 @@ Live: https://pdf.nondumsc.io/ (wordt automatisch bijgewerkt na elke merge naar 
 
 Elke pull request krijgt een live voorbeeld op `https://pdf.nondumsc.io/pr-preview/pr-<nummer>/`; de link staat als opmerking bij de PR en het voorbeeld verdwijnt weer zodra de PR is gesloten.
 
+Hosting: de workflow `deploy.yml` bouwt de site en de voorbeelden naar de branch `gh-pages`. Een eigen server (VPS met Caddy) haalt die branch elke 2 minuten op en serveert hem; GitHub Pages wordt niet meer gebruikt. De security-headers, waaronder de Content-Security-Policy, staan in de serverinstellingen en niet in deze repo. Een nieuw script dus altijd als los bestand laden, nooit inline (zie `public/theme-init.js`).
+
 Status: in aanbouw. Zie [CLAUDE.md](CLAUDE.md) voor de werkafspraak.
 
 ## Hoe een PDF wordt geopend
