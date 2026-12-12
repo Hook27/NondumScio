@@ -5,9 +5,9 @@ Werktitel; een echte naam volgt later.
 
 Live: https://pdf.nondumsc.io/ (wordt automatisch bijgewerkt na elke merge naar `main`).
 
-Elke pull request krijgt een live voorbeeld op `https://pdf.nondumsc.io/pr-preview/pr-<nummer>/`; de link staat als opmerking bij de PR en het voorbeeld verdwijnt weer zodra de PR is gesloten.
+Elke pull request krijgt een live voorbeeld op `https://preview.nondumsc.io/pr-preview/pr-<nummer>/`; de link staat als opmerking bij de PR en het voorbeeld verdwijnt weer zodra de PR is gesloten. Het voorbeeld draait op een eigen adres, zodat het niet bij wat de echte site in de browser opslaat.
 
-Hosting: de workflow `deploy.yml` bouwt de site en de voorbeelden naar de branch `gh-pages`. Een eigen server (VPS met Caddy) haalt die branch elke 2 minuten op en serveert hem; GitHub Pages wordt niet meer gebruikt. De security-headers, waaronder de Content-Security-Policy, staan in de serverinstellingen en niet in deze repo. Een nieuw script dus altijd als los bestand laden, nooit inline (zie `public/theme-init.js`).
+Hosting: de workflow `deploy.yml` bouwt de echte site naar de branch `gh-pages` en de voorbeelden naar de branch `gh-previews`. Een eigen server (VPS met Caddy) haalt beide elke 2 minuten op en serveert ze; GitHub Pages wordt niet meer gebruikt. Alleen de uitrol na een merge naar `main` schrijft naar `gh-pages`, met een deploy key uit de omgeving `productie`; de jobs van een PR kunnen daar niet bij. De security-headers, waaronder de Content-Security-Policy, staan in de serverinstellingen en niet in deze repo. Een nieuw script dus altijd als los bestand laden, nooit inline (zie `public/theme-init.js`).
 
 Status: in aanbouw. Zie [CLAUDE.md](CLAUDE.md) voor de werkafspraak.
 

@@ -86,8 +86,8 @@ describe('pdfjsAssetOptions', () => {
   });
 
   it('werkt ook in een submap, zoals een PR-voorbeeld', () => {
-    expect(pdfjsAssetOptions('https://pdf.nondumsc.io/pr-preview/pr-14/').wasmUrl).toBe(
-      'https://pdf.nondumsc.io/pr-preview/pr-14/pdfjs/wasm/',
+    expect(pdfjsAssetOptions('https://preview.nondumsc.io/pr-preview/pr-14/').wasmUrl).toBe(
+      'https://preview.nondumsc.io/pr-preview/pr-14/pdfjs/wasm/',
     );
   });
 });

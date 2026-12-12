@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   // Relatief pad: de site werkt zo op elk adres, ook in een submap, zoals het voorbeeld per PR
-  // (https://pdf.nondumsc.io/pr-preview/pr-<nummer>/).
+  // (https://preview.nondumsc.io/pr-preview/pr-<nummer>/).
   base: './',
   build: {
     outDir: 'dist',
