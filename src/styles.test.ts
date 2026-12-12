@@ -123,7 +123,25 @@ describe('grens tussen een smal en een breed scherm', () => {
 });
 
 describe('script tegen het oplichten bij laden', () => {
+  const themeInit = readFileSync(new URL('../public/theme-init.js', import.meta.url), 'utf-8');
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+
   it('gebruikt dezelfde opslagsleutel als de app', () => {
-    expect(html).toContain(`'${THEME_STORAGE_KEY}'`);
+    expect(themeInit).toContain(`'${THEME_STORAGE_KEY}'`);
+  });
+
+  it('staat niet inline in index.html: de CSP van de server (script-src ’self’) verbiedt dat', () => {
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const [, attributes, body] of scripts) {
+      expect(attributes).toMatch(/\ssrc="/);
+      expect((body ?? '').trim()).toBe('');
+    }
+  });
+
+  it('wordt in de head gewoon geladen (geen module, defer of async), dus vóór de eerste weergave', () => {
+    const head = html.slice(0, html.indexOf('</head>'));
+    const tag = head.match(/<script\b[^>]*theme-init\.js[^>]*>/)?.[0];
+    expect(tag).toBeDefined();
+    expect(tag).not.toMatch(/type="module"|\sdefer|\sasync/);
   });
 });
