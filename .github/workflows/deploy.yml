@@ -1,12 +1,14 @@
 name: deploy
 
-# Na een merge naar main wordt de echte site bijgewerkt op de branch `gh-pages`; elke pull
+# Na een merge naar main wordt de echte site bijgewerkt op de branch `site`; elke pull
 # request krijgt een live voorbeeld op de aparte branch `gh-previews`. De VPS haalt beide elke
 # 2 minuten op en serveert ze (GitHub Pages zelf staat uit):
-# - gh-pages:    https://pdf.nondumsc.io/
+# - site:        https://pdf.nondumsc.io/
 # - gh-previews: https://preview.nondumsc.io/pr-preview/pr-<nummer>/
+# Bewust niet `gh-pages`: een branch met die naam zet GitHub Pages bij elke push weer aan, en dan
+# staat de site ook op github.io, zonder de CSP en de beveiligingsheaders van de VPS.
 # Een eigen adres voor de voorbeelden: een voorbeeld kan zo niet bij wat de echte site in de
-# browser opslaat. Alleen de uitrol op main schrijft naar gh-pages, met de deploy key uit de
+# browser opslaat. Alleen de uitrol op main schrijft naar `site`, met de deploy key uit de
 # omgeving `productie`; een PR-job (die de code uit de PR bouwt) komt daar niet aan.
 on:
   push:
@@ -16,7 +18,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # gh-previews bijwerken (gh-pages gaat via de deploy key)
+  contents: write # gh-previews bijwerken (`site` gaat via de deploy key)
   pull-requests: write # opmerking met de voorbeeldlink
 
 env:
@@ -61,7 +63,7 @@ jobs:
       - uses: rossjrw/pr-preview-action@873417d2df72380da1f3978378fb58560bcde976
         with:
           source-dir: dist
-          # Eigen branch, niet gh-pages: de voorbeelden staan los van de echte site.
+          # Eigen branch, niet `site`: de voorbeelden staan los van de echte site.
           preview-branch: gh-previews
           umbrella-dir: pr-preview
           # Voor de link in de PR-opmerking: de VPS serveert gh-previews op dit adres.
@@ -73,7 +75,7 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     # De omgeving `productie` mag alleen vanaf main draaien en heeft het secret DEPLOY_KEY: de
-    # deploy key waarmee deze job (en alleen deze) naar gh-pages pusht.
+    # deploy key waarmee deze job (en alleen deze) naar `site` pusht.
     environment: productie
     # Een eigen wachtrij voor main: voorbeelden van PR's kunnen deze uitrol niet wegdrukken.
     concurrency:
@@ -93,17 +95,17 @@ jobs:
           npm ci
           npm run build
           echo "$GITHUB_SHA" > dist/version.txt
-      # JamesIves/github-pages-deploy-action v4.9.0 (zet dist op de branch gh-pages; die haalt de
-      # VPS op). De voorbeelden staan op gh-previews, dus gh-pages bevat alleen de echte site; een
-      # oude map pr-preview/ verdwijnt bij de eerste uitrol.
+      # JamesIves/github-pages-deploy-action v4.9.0 (zet dist op de branch `site`; die haalt de
+      # VPS op). De voorbeelden staan op gh-previews, dus `site` bevat alleen de echte site.
+      # Bestaat `site` nog niet, dan maakt de actie de branch bij de eerste uitrol aan.
       - uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445
         with:
-          branch: gh-pages
+          branch: site
           folder: dist
-          # Pushen via de deploy key, niet via GITHUB_TOKEN (dat mag niet meer naar gh-pages).
+          # Pushen via de deploy key, niet via GITHUB_TOKEN (dat mag niet naar `site`).
           ssh-key: ${{ secrets.DEPLOY_KEY }}
       - name: Rooktest op de live site
-        # De VPS haalt gh-pages elke 2 minuten op, dus normaal is de nieuwe versie binnen ~2 minuten
+        # De VPS haalt `site` elke 2 minuten op, dus normaal is de nieuwe versie binnen ~2 minuten
         # live. Toch tot 10 minuten wachten: een ruime marge, zodat een trage ronde niet als fout telt.
         run: |
           for i in $(seq 1 60); do
