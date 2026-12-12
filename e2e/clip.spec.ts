@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
+import { MORE_KEY } from '../src/clip/persist';
 import { downloadVia, messages, openPage, SLOW } from './helpers';
 import { textOf } from './redact-helpers';
 
@@ -847,8 +848,10 @@ test.describe('Webpagina knippen', () => {
     await expect(gap).toBeHidden();
     await expect(title).toContainText(c.layout.changedOther.replace('{n}', '2'));
 
-    // Open of dicht wordt onthouden, net als de keuzes.
+    // Open of dicht wordt onthouden, net als de keuzes. Het bewaren gebeurt bij de toggle-gebeurtenis
+    // van <details>, en die komt pas na de klik: eerst wachten tot het bewaard is, dan herladen.
     await title.click();
+    await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), MORE_KEY)).toBe('1');
     await page.reload();
     await expect(page.getByLabel(c.layout.gapCol)).toBeVisible();
     await expect(page.getByLabel(c.layout.gapCol)).toHaveValue('20');
