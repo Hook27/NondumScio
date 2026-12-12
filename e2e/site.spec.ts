@@ -77,14 +77,10 @@ test.describe('de site als geheel', () => {
     expect(bytes.readUInt16LE(4)).toBe(2);
     expect([bytes[6], bytes[22]]).toEqual([16, 32]);
 
-    // PR-voorbeelden horen niet in zoekmachines.
+    // Alles mag geïndexeerd worden. De PR-voorbeelden staan op een eigen adres
+    // (preview.nondumsc.io), dat de server zelf op noindex zet.
     const robots = await request.get(new URL('robots.txt', page.url()).href);
     expect(robots.status()).toBe(200);
-    expect((await robots.text()).split('\n')).toEqual([
-      'User-agent: *',
-      'Allow: /',
-      'Disallow: /pr-preview/',
-      '',
-    ]);
+    expect((await robots.text()).split('\n')).toEqual(['User-agent: *', 'Allow: /', '']);
   });
 });
