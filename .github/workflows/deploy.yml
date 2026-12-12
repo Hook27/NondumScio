@@ -59,7 +59,7 @@ jobs:
           echo "Versie: $VITE_APP_VERSION"
           npm ci
           npm run build
-      # rossjrw/pr-preview-action v1.8.1
+      # rossjrw/pr-preview-action v1.8.2
       - uses: rossjrw/pr-preview-action@873417d2df72380da1f3978378fb58560bcde976
         with:
           source-dir: dist
