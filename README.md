@@ -24,7 +24,7 @@ Wat dit beschermt:
 - De echte site staat op een eigen server in plaats van op GitHub Pages.
 - De browser dwingt af dat de site nergens anders verbinding mee maakt (Content-Security-Policy), zodat "er wordt niets geüpload" echt gegarandeerd is.
 
-Technisch: de workflow `deploy.yml` bouwt de echte site naar de branch `gh-pages` en de voorbeelden naar de branch `gh-previews`. Een eigen server (VPS met Caddy) haalt beide elke 2 minuten op en serveert ze; GitHub Pages wordt niet meer gebruikt. Alleen de uitrol na een merge naar `main` schrijft naar `gh-pages`, met een deploy key uit de omgeving `productie`; de ruleset `protect-gh-pages` laat alleen die deploy key toe. De security-headers, waaronder de Content-Security-Policy, staan in de serverinstellingen en niet in deze repo. Een nieuw script dus altijd als los bestand laden, nooit inline (zie `public/theme-init.js`).
+Technisch: de workflow `deploy.yml` bouwt de echte site naar de branch `site` en de voorbeelden naar de branch `gh-previews`. Een eigen server (VPS met Caddy) haalt beide elke 2 minuten op en serveert ze; GitHub Pages wordt niet meer gebruikt. De productiebranch heet bewust niet `gh-pages`: een branch met die naam publiceert GitHub automatisch op github.io, zonder de beveiligingsheaders van de eigen server. Alleen de uitrol na een merge naar `main` schrijft naar `site`, met een deploy key uit de omgeving `productie`; een ruleset op `site` laat alleen die deploy key toe, ook bij het aanmaken van de branch. De security-headers, waaronder de Content-Security-Policy, staan in de serverinstellingen en niet in deze repo. Een nieuw script dus altijd als los bestand laden, nooit inline (zie `public/theme-init.js`).
 
 ## Hoe een PDF wordt geopend
 

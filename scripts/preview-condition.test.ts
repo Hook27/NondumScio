@@ -59,15 +59,23 @@ describe('voorbeeld van een PR', () => {
 });
 
 /**
- * Wat op gh-pages staat, staat binnen 2 minuten live op pdf.nondumsc.io. Daarom schrijft alleen de
+ * Wat op `site` staat, staat binnen 2 minuten live op pdf.nondumsc.io. Daarom schrijft alleen de
  * uitrol op main daarheen, met de deploy key uit de omgeving `productie`; de voorbeelden (gebouwd
- * uit de code van een PR) gaan naar gh-previews, op een eigen adres.
+ * uit de code van een PR) gaan naar gh-previews, op een eigen adres. Bewust niet `gh-pages`: een
+ * branch met die naam zet GitHub Pages bij elke push weer aan (dan staat de site ook op github.io).
  */
-describe('gh-pages afgeschermd', () => {
+describe('productiebranch site afgeschermd', () => {
   const preview = jobText(workflow, 'preview');
   const deploy = jobText(workflow, 'deploy');
   const previewAction = stepInputs(preview, 'rossjrw/pr-preview-action');
   const deployAction = stepInputs(deploy, 'JamesIves/github-pages-deploy-action');
+
+  /**
+   * Noemt de tekst (zonder opmerkingen) de branch `name`? Alleen als los woord, dus niet in
+   * `website`, `site-x` of `SITE_URL`; wel in `branch: site` of `refs/heads/site`.
+   */
+  const namesBranch = (text: string, name: string) =>
+    new RegExp(`(?<![\\w.-])${name}(?![\\w.-])`).test(withoutComments(text));
 
   it('de voorbeelden gaan naar gh-previews, op preview.nondumsc.io', () => {
     expect(previewAction['preview-branch']).toBe('gh-previews');
@@ -81,13 +89,21 @@ describe('gh-pages afgeschermd', () => {
     );
   });
 
-  it('alleen de uitrol op main pusht naar gh-pages, via de deploy key in de omgeving productie', () => {
+  it('alleen de uitrol op main pusht naar site, via de deploy key in de omgeving productie', () => {
     expect(deploy).toMatch(/\n {4}environment: productie\n/);
-    expect(deployAction.branch).toBe('gh-pages');
+    expect(deployAction.branch).toBe('site');
     expect(deployAction['ssh-key']).toBe('${{ secrets.DEPLOY_KEY }}');
-    // De oude voorbeelden op gh-pages mogen bij de uitrol verdwijnen.
+    // Niets uitsluiten: site bevat alleen de echte site.
     expect(deployAction['clean-exclude']).toBeUndefined();
-    expect(withoutComments(preview)).not.toMatch(/\bgh-pages\b/);
+  });
+
+  it('de voorbeelden schrijven niet naar de productiebranch (site, en ook niet naar gh-pages)', () => {
+    expect(namesBranch(preview, 'site')).toBe(false);
+    expect(namesBranch(preview, 'gh-pages')).toBe(false);
+  });
+
+  it('nergens meer gh-pages in de werking van de workflow', () => {
+    expect(namesBranch(workflow, 'gh-pages')).toBe(false);
   });
 
   it('het opruimen van restanten werkt op gh-previews en slaat over als die nog niet bestaat', () => {
@@ -96,6 +112,7 @@ describe('gh-pages afgeschermd', () => {
     expect(step).toContain('git ls-remote --exit-code --heads origin gh-previews');
     expect(step).toContain('pr-preview');
     expect(step).toContain('git push origin gh-previews');
-    expect(withoutComments(step)).not.toMatch(/\bgh-pages\b/);
+    expect(namesBranch(step, 'site')).toBe(false);
+    expect(namesBranch(step, 'gh-pages')).toBe(false);
   });
 });
