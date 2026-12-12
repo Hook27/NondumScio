@@ -2,10 +2,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { Footer } from './components/Footer';
+import { Header } from './components/Header';
 import { STORAGE_KEY, messages, type Language } from './i18n';
 import { LanguageProvider } from './i18n/LanguageContext';
 import { TASK_IDS } from './router';
+import { ThemeProvider } from './ThemeContext';
 
 const nl = messages.nl;
 const en = messages.en;
@@ -138,39 +139,47 @@ describe('App', () => {
     expect(screen.getByRole('heading', { level: 1, name: nl.tasks.merge.title })).toBeTruthy();
   });
 
-  it('toont het versienummer linksonder in de voettekst', () => {
+  it('toont het versienummer linksboven, naast de naam, en heeft geen voettekst meer', () => {
     renderApp();
-    const footer = screen.getByRole('contentinfo');
-    expect(within(footer).getByText('dev')).toBeTruthy();
+    const header = screen.getByRole('banner');
+    expect(within(header).getByText('dev')).toBeTruthy();
+    expect(screen.queryByRole('contentinfo')).toBeNull();
   });
 });
 
-describe('Footer', () => {
+/** De kop los, met een vast versienummer. */
+function renderHeader(language: Language) {
+  return render(
+    <LanguageProvider initial={language}>
+      <ThemeProvider initial="light">
+        <Header route={{ name: 'home' }} version="PR.009" />
+      </ThemeProvider>
+    </LanguageProvider>,
+  );
+}
+
+describe('Header', () => {
   it('toont het opgegeven versienummer met een uitleg bij de muis', () => {
-    render(
-      <LanguageProvider initial="nl">
-        <Footer version="PR.009" />
-      </LanguageProvider>,
-    );
+    renderHeader('nl');
     expect(screen.getByText('PR.009').getAttribute('title')).toBe(`${nl.version} PR.009`);
   });
 
-  it('toont naast het versienummer dat alles in de browser gebeurt', () => {
-    render(
-      <LanguageProvider initial="nl">
-        <Footer version="PR.009" />
-      </LanguageProvider>,
-    );
+  it('toont onder de naam wat de site is en dat bestanden nooit geüpload worden', () => {
+    renderHeader('nl');
+    expect(screen.getByText(`${nl.tagline}.`)).toBeTruthy();
     expect(screen.getByText(nl.privacyNote)).toBeTruthy();
   });
 
-  it('vertaalt de uitleg bij het versienummer', () => {
-    render(
-      <LanguageProvider initial="en">
-        <Footer version="PR.009" />
-      </LanguageProvider>,
-    );
+  it('vertaalt de regels onder de naam en de uitleg bij het versienummer', () => {
+    renderHeader('en');
+    expect(screen.getByText(`${en.tagline}.`)).toBeTruthy();
+    expect(screen.getByText(en.privacyNote)).toBeTruthy();
     expect(screen.getByText('PR.009').getAttribute('title')).toBe(`${en.version} PR.009`);
+  });
+
+  it('de naam linkt naar de startpagina', () => {
+    renderHeader('nl');
+    expect(screen.getByRole('link', { name: nl.appName }).getAttribute('href')).toBe('#/');
   });
 });
 

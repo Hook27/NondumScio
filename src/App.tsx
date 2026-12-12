@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { AdvancedHome, AdvancedToolPage } from './components/Advanced';
-import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { Home } from './components/Home';
 import { NotFound } from './components/NotFound';
@@ -77,7 +76,6 @@ function AppContent() {
         {route.name === 'advancedTool' && <AdvancedToolPage id={route.id} />}
         {route.name === 'notFound' && <NotFound />}
       </main>
-      <Footer />
       <TooltipLayer />
     </>
   );

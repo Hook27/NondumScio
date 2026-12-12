@@ -4,7 +4,10 @@ import { TASK_IDS, hrefFor, type Route } from '../router';
 import { LanguageSwitch } from './LanguageSwitch';
 import { ThemeToggle } from './ThemeToggle';
 
-export function Header({ route }: { route: Route }) {
+/** Het versienummer van deze build, bijvoorbeeld "PR.009". Lokaal staat er "dev". */
+export const APP_VERSION: string = import.meta.env.VITE_APP_VERSION || 'dev';
+
+export function Header({ route, version = APP_VERSION }: { route: Route; version?: string }) {
   const { t } = useI18n();
   const nav = useRef<HTMLElement>(null);
 
@@ -19,10 +22,21 @@ export function Header({ route }: { route: Route }) {
   return (
     <header class="site-header">
       <div class="site-header__inner">
-        <a class="brand" href={hrefFor({ name: 'home' })}>
-          <span class="brand__name">{t.appName}</span>
-          <span class="brand__tagline">{t.tagline}</span>
-        </a>
+        <div class="brand">
+          {/* Naam met, klein ernaast, het versienummer; daaronder wat de site is en de belofte. */}
+          <div class="brand__top">
+            <a class="brand__name" href={hrefFor({ name: 'home' })}>
+              {t.appName}
+            </a>
+            <span class="version" title={`${t.version} ${version}`}>
+              {version}
+            </span>
+          </div>
+          <p class="brand__lines">
+            <span class="brand__tagline">{t.tagline}.</span>
+            <span class="brand__privacy">{t.privacyNote}</span>
+          </p>
+        </div>
         <nav ref={nav} class="main-nav" aria-label={t.mainMenu}>
           <ul>
             {TASK_IDS.map((id) => {
