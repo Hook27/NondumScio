@@ -2,7 +2,8 @@ name: deploy
 
 # Elke pull request krijgt een live voorbeeld op /pr-preview/pr-<nummer>/; na een
 # merge naar main wordt de echte site bijgewerkt. Beide staan op de branch
-# `gh-pages`, die GitHub Pages publiceert op https://pdf.nondumsc.io/.
+# `gh-pages`. De VPS haalt gh-pages elke 2 minuten op en serveert die op
+# https://pdf.nondumsc.io/ (GitHub Pages zelf staat uit).
 on:
   push:
     branches: [main]
@@ -48,13 +49,12 @@ jobs:
           echo "Versie: $VITE_APP_VERSION"
           npm ci
           npm run build
-          # Deze twee horen alleen in de hoofdmap van de site, niet in een voorbeeld.
-          rm -f dist/CNAME dist/.nojekyll
       # rossjrw/pr-preview-action v1.8.1
       - uses: rossjrw/pr-preview-action@873417d2df72380da1f3978378fb58560bcde976
         with:
           source-dir: dist
           umbrella-dir: pr-preview
+          # Voor de link in de PR-opmerking: de VPS serveert gh-pages op dit adres.
           pages-base-url: pdf.nondumsc.io
           # Geen externe QR-dienst: de link zou daar naartoe gestuurd worden.
           qr-code: 'false'
@@ -80,7 +80,8 @@ jobs:
           npm ci
           npm run build
           echo "$GITHUB_SHA" > dist/version.txt
-      # JamesIves/github-pages-deploy-action v4.9.0
+      # JamesIves/github-pages-deploy-action v4.9.0 (zet dist op de branch gh-pages; die haalt de
+      # VPS op)
       - uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445
         with:
           branch: gh-pages
@@ -88,8 +89,8 @@ jobs:
           # De voorbeelden van open PR's blijven staan.
           clean-exclude: pr-preview/
       - name: Rooktest op de live site
-        # GitHub Pages staat soms minuten in de wachtrij (6-11: ruim 5 minuten); daarom 10 minuten
-        # wachten, zodat een trage uitrol niet als fout telt.
+        # De VPS haalt gh-pages elke 2 minuten op, dus normaal is de nieuwe versie binnen ~2 minuten
+        # live. Toch tot 10 minuten wachten: een ruime marge, zodat een trage ronde niet als fout telt.
         run: |
           for i in $(seq 1 60); do
             live=$(curl --silent --location "$SITE_URL/version.txt" || true)

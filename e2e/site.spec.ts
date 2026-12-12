@@ -62,4 +62,29 @@ test.describe('de site als geheel', () => {
     expect(response.headers()['content-type']).toContain('svg');
     expect(await response.text()).toContain('<svg');
   });
+
+  test('heeft favicon.ico en robots.txt voor browsers en zoekmachines die erom vragen', async ({
+    page,
+    request,
+  }) => {
+    await openPage(page, '/', { lang: 'nl' });
+
+    // Een echt .ico-bestand (kop 00 00 01 00) met twee formaten: 16 en 32 pixels.
+    const ico = await request.get(new URL('favicon.ico', page.url()).href);
+    expect(ico.status()).toBe(200);
+    const bytes = await ico.body();
+    expect([...bytes.subarray(0, 4)]).toEqual([0, 0, 1, 0]);
+    expect(bytes.readUInt16LE(4)).toBe(2);
+    expect([bytes[6], bytes[22]]).toEqual([16, 32]);
+
+    // PR-voorbeelden horen niet in zoekmachines.
+    const robots = await request.get(new URL('robots.txt', page.url()).href);
+    expect(robots.status()).toBe(200);
+    expect((await robots.text()).split('\n')).toEqual([
+      'User-agent: *',
+      'Allow: /',
+      'Disallow: /pr-preview/',
+      '',
+    ]);
+  });
 });
