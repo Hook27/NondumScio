@@ -156,7 +156,8 @@ main[tabindex='-1']:focus {
   top: 1rem;
 }
 
-/* Bovenbalk */
+/* Bovenbalk. Overal even breed als bij de gereedschappen, zodat menu, taal en thema op één regel
+   passen; op een breed scherm staat hij vast bovenaan (zie de mediaregel bij het splitscherm). */
 .site-header {
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -167,7 +168,7 @@ main[tabindex='-1']:focus {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 2rem;
-  max-width: 68rem;
+  max-width: 110rem;
   margin: 0 auto;
   padding: 0.75rem 1.25rem;
 }
@@ -175,19 +176,42 @@ main[tabindex='-1']:focus {
 .brand {
   display: flex;
   flex-direction: column;
-  color: var(--text);
-  text-decoration: none;
   line-height: 1.2;
 }
 
-.brand__name {
-  font-size: 1.2rem;
-  font-weight: 700;
+.brand__top {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
 }
 
-.brand__tagline {
-  font-size: 0.8rem;
+.brand__name {
+  color: var(--text);
+  font-size: 1.2rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.brand__name:hover {
+  text-decoration: underline;
+}
+
+/* Versienummer naast de naam: klein en rustig. */
+.version {
   color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+}
+
+/* Wat de site is en de belofte, onder elkaar. */
+.brand__lines {
+  display: flex;
+  flex-direction: column;
+  margin: 0.1rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1.25;
 }
 
 .main-nav ul {
@@ -3400,9 +3424,9 @@ rect.handle {
     box-shadow: inset 0 0 0 2px var(--accent);
   }
 
-  /* Ruimte onderaan, zodat de vaste balk de laatste pagina's en het versienummer niet bedekt. */
-  #app:has(.toolbar__group--wide) .site-footer {
-    padding-bottom: 5rem;
+  /* Ruimte onderaan, zodat de vaste balk de laatste pagina's niet bedekt. */
+  #app:has(.toolbar__group--wide) .site-main {
+    padding-bottom: 6rem;
   }
 }
 
@@ -3545,10 +3569,6 @@ rect.handle {
     padding-bottom: 0;
   }
 
-  #app:has(.card-grid) .site-footer {
-    padding-block: 0.25rem;
-  }
-
   .home-title {
     margin-bottom: 0.75rem;
     font-size: 1.5rem;
@@ -3619,6 +3639,14 @@ rect.handle {
 /* Breed scherm: splitscherm. De pagina zelf scrolt niet meer; elk vak scrolt los, zodat het
    gereedschap links altijd in beeld blijft. */
 @media (min-width: 56.25rem) {
+  /* De bovenbalk staat vast, ook op pagina's die als geheel scrollen (start, Geavanceerd). Boven
+     de inhoud, maar onder de link "Naar de inhoud" (10) en de uitleg bij de muis (50). */
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 8;
+  }
+
   #app:has(.workspace) {
     height: 100vh;
     height: 100dvh;
@@ -3626,24 +3654,16 @@ rect.handle {
     overflow: hidden;
   }
 
-  #app:has(.workspace) .site-header__inner,
   #app:has(.workspace) .site-main {
     max-width: 110rem;
-  }
-
-  #app:has(.workspace) .site-main {
     display: flex;
     flex-direction: column;
     min-height: 0;
-    padding: 0.75rem 1.25rem 0;
+    padding: 0.75rem 1.25rem;
   }
 
   #app:has(.workspace) .task-head {
     margin-bottom: 0.75rem;
-  }
-
-  #app:has(.workspace) .site-footer {
-    padding: 0.25rem 1.25rem;
   }
 
   .workspace {
@@ -4311,33 +4331,12 @@ button.outline__entry:hover,
   font-size: 0.75rem;
 }
 
-/* Versienummer linksonder */
-.site-footer {
-  padding: 0.75rem 1.25rem;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.1rem 1rem;
-}
-
-.footer-note {
-  color: var(--text-muted);
-  font-size: 0.75rem;
-}
-
 .home-title {
   margin-bottom: 1.25rem;
 }
 
 .home-title__short {
   display: none;
-}
-
-.version {
-  color: var(--text-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.8rem;
-  letter-spacing: 0.04em;
 }
 
 /* ---------------------------------------------------------------- Webpagina knippen */

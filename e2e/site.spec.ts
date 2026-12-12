@@ -27,29 +27,73 @@ test.describe('de site als geheel', () => {
     }
   });
 
-  test('toont in de voettekst dat alles in de browser gebeurt, in klein lettertype', async ({
+  test('toont onder de naam dat bestanden nooit geüpload worden, in klein lettertype', async ({
     page,
+    isMobile,
   }) => {
     await openPage(page, '/', { lang: 'nl' });
-    const note = page.locator('.site-footer .footer-note');
+    const note = page.locator('.site-header .brand__privacy');
     await expect(note).toHaveText(messages.nl.privacyNote);
+    await expect(note).toBeVisible();
     const size = await note.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
     expect(size).toBeLessThanOrEqual(13);
+    // Op de computer staat de ondertitel erboven; op een telefoon alleen de belofte (compacte kop).
+    const tagline = page.locator('.site-header .brand__tagline');
+    if (isMobile) await expect(tagline).toBeHidden();
+    else await expect(tagline).toHaveText(`${messages.nl.tagline}.`);
+    // Er is geen voettekst meer.
+    await expect(page.locator('footer')).toHaveCount(0);
+
     await openPage(page, '/', { lang: 'en' });
     await expect(note).toHaveText(messages.en.privacyNote);
   });
 
-  test('toont linksonder een versienummer', async ({ page }) => {
+  test('toont linksboven, naast de naam, een rustig versienummer', async ({ page }) => {
     await openPage(page, '/', { lang: 'nl' });
-    const version = page.locator('.site-footer .version');
+    const version = page.locator('.site-header .version');
     // In de lokale en testbuild is dat "dev"; in de echte site "PR.NNN".
     await expect(version).toHaveText(/^(dev|PR\.\d{3,}|[0-9a-f]{7})$/);
 
-    const box = await version.boundingBox();
-    const viewport = page.viewportSize();
-    expect(box).not.toBeNull();
-    expect(box!.x).toBeLessThan(40);
-    expect(box!.y + box!.height).toBeGreaterThan(viewport!.height * 0.5);
+    const box = (await version.boundingBox())!;
+    const name = (await page.getByRole('link', { name: messages.nl.appName }).boundingBox())!;
+    expect(box.x).toBeGreaterThan(name.x + name.width - 1);
+    expect(box.x).toBeLessThan(name.x + name.width + 40);
+    expect(box.y).toBeLessThan(name.y + name.height);
+    expect(box.y + box.height).toBeGreaterThan(name.y);
+    // Kleiner dan de naam en in de gedempte kleur.
+    const style = await version.evaluate((el) => ({
+      size: parseFloat(getComputedStyle(el).fontSize),
+      color: getComputedStyle(el).color,
+    }));
+    const muted = await page
+      .locator('.site-header .brand__lines')
+      .evaluate((el) => getComputedStyle(el).color);
+    expect(style.size).toBeLessThanOrEqual(12);
+    expect(style.color).toBe(muted);
+  });
+
+  test('op de computer blijft de bovenbalk in beeld als de pagina scrolt', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Op een telefoon scrollen alleen de blokjes; de kop staat daar al vast');
+    // Een laag venster, zodat de startpagina en Geavanceerd als geheel moeten scrollen.
+    await page.setViewportSize({ width: 1280, height: 480 });
+    for (const route of ['/', '/#/advanced']) {
+      await openPage(page, route, { lang: 'nl' });
+      const header = page.locator('.site-header');
+      const scrolled = await page.evaluate(() => {
+        window.scrollTo(0, document.documentElement.scrollHeight);
+        return window.scrollY;
+      });
+      expect(scrolled, `de pagina ${route} scrolt`).toBeGreaterThan(0);
+      await expect
+        .poll(async () => (await header.boundingBox())!.y, { message: `kop op ${route}` })
+        .toBe(0);
+      await expect(page.getByRole('navigation', { name: messages.nl.mainMenu })).toBeInViewport();
+      // Menu, taal en thema op één regel: de balk is niet hoger dan de naam met twee regels eronder.
+      expect((await header.boundingBox())!.height).toBeLessThan(90);
+    }
   });
 
   test('heeft een eigen favicon', async ({ page, request }) => {

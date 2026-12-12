@@ -18,7 +18,7 @@ export const en: Messages = {
     // Short form for a narrow screen.
     titleShort: 'What do you want to do?',
   },
-  privacyNote: 'Everything happens in your browser. Your files are never uploaded.',
+  privacyNote: 'Your files are never uploaded.',
   document: {
     openTitle: 'Open a PDF',
     openHint:
@@ -1447,8 +1447,7 @@ export const en: Messages = {
   },
   advanced: {
     title: 'Advanced',
-    description:
-      'Tools for the computer, such as renaming PDFs smartly based on their content, comparing two versions of a PDF, getting the text out of a PDF, reviewing a stack of PDFs one by one or clipping an article from a screenshot of a web page.',
+    description: 'Smart tools, for use on a computer only.',
     intro:
       'These tools work separately from the other tasks: you open your files here on their own, and what you do here does not end up in the other tasks. They are only available on a computer.',
     desktopOnly:

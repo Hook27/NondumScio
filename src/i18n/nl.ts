@@ -21,7 +21,8 @@ export const nl = {
     // Korte vorm voor een smal scherm.
     titleShort: 'Wat wil je doen?',
   },
-  privacyNote: 'Alles gebeurt in je browser. Je bestanden worden nooit geüpload.',
+  // Onder de naam, op de regel na de ondertitel (tagline).
+  privacyNote: 'Je bestanden worden nooit geüpload.',
   document: {
     openTitle: 'Open een PDF',
     openHint:
@@ -1469,8 +1470,7 @@ export const nl = {
   },
   advanced: {
     title: 'Geavanceerd',
-    description:
-      'Gereedschap voor op de computer, zoals PDF’s slim hernoemen op basis van hun inhoud, twee versies van een PDF vergelijken, de tekst uit een PDF halen, een stapel PDF’s één voor één beoordelen of een artikel uit een screenshot van een webpagina knippen.',
+    description: 'Slim gereedschap voor alleen op de computer.',
     intro:
       'Deze onderdelen werken los van de andere taken: je opent je bestanden hier apart, en wat je hier doet, komt niet bij de andere taken terecht. Ze zijn alleen beschikbaar op een computer.',
     desktopOnly:
