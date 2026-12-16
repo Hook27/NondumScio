@@ -295,3 +295,68 @@ test.describe('redigeren: patronen voor persoonsgegevens', () => {
     expect(results.violations).toEqual([]);
   });
 });
+
+test.describe('redigeren: treffers per soort', () => {
+  const BSN = '123456782';
+  const OTHER = '111222333';
+  const PLATE = 'AB-123-C';
+  const ORDINARY = 'Dit is gewoon een regel met genoeg tekst erin';
+
+  /**
+   * Pagina 1: twee BSN's (één twee keer, in een andere schrijfwijze). Pagina 2: een kenteken. Elke
+   * pagina heeft ook een gewone regel: een pagina met heel weinig tekst telt anders als scan.
+   */
+  async function makeKindsPdf(): Promise<Buffer> {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const pages = [
+      [ORDINARY, `BSN ${BSN} en ${OTHER}`, 'Nog eens: 123 456 782'],
+      [ORDINARY, `Kenteken ${PLATE}`],
+    ];
+    for (const lines of pages) {
+      const page = doc.addPage([595, 842]);
+      lines.forEach((text, i) =>
+        page.drawText(text, { x: 60, y: 700 - i * 40, size: SIZE, font, color: rgb(0, 0, 0) }),
+      );
+    }
+    return Buffer.from(await doc.save());
+  }
+
+  async function searchKinds(page: Page) {
+    await openRedactWith(page, await makeKindsPdf());
+    await page.getByLabel(s.bsn).check();
+    await page.getByLabel(s.plate).check();
+    await page.getByRole('button', { name: s.find }).click();
+    await expect(page.getByText('4 treffers op 2 pagina’s.')).toBeVisible();
+  }
+
+  test('een hele soort uit laten: die blijft in het bestand staan, de rest niet', async ({
+    page,
+  }) => {
+    await searchKinds(page);
+    const kinds = page.getByRole('group', { name: s.byKind });
+    await expect(
+      kinds.getByRole('checkbox', { name: `${s.kinds.bsn} 3 plekken, 2 verschillende` }),
+    ).toBeChecked();
+    await kinds.getByRole('checkbox', { name: `${s.kinds.plate} 1 plek` }).uncheck();
+    await page.getByRole('button', { name: 'Zet vakken (3)' }).click();
+    await expect(boxes(page)).toHaveCount(3);
+
+    const text = await textOf(await download(page));
+    expect(text[0]!.trim()).toBe('');
+    expect(text[1]).toContain(PLATE);
+  });
+
+  test('één waarde op alle plekken uit: de soort staat dan half aan', async ({ page }) => {
+    await searchKinds(page);
+    const kinds = page.getByRole('group', { name: s.byKind });
+    await kinds.getByText(s.values).click();
+    await kinds.getByRole('checkbox', { name: `${OTHER} ×1` }).uncheck();
+    const bsn = kinds.getByRole('checkbox', { name: `${s.kinds.bsn} 3 plekken, 2 verschillende` });
+    expect(await bsn.evaluate((box: HTMLInputElement) => box.indeterminate)).toBe(true);
+    await expect(page.getByRole('button', { name: 'Zet vakken (3)' })).toBeVisible();
+    // Toegankelijk, ook met de waarden uitgeklapt en een half vinkje.
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations).toEqual([]);
+  });
+});

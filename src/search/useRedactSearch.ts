@@ -46,6 +46,8 @@ export type RedactSearch = {
   stop: () => void;
   toggle: (id: number) => void;
   setAll: (checked: boolean) => void;
+  /** Deze treffers (een soort of een waarde, zie `groups.ts`) in één keer aan- of uitvinken. */
+  setChecked: (ids: readonly number[], checked: boolean) => void;
   focusOn: (id: number) => void;
   apply: () => void;
   clear: () => void;
@@ -200,6 +202,10 @@ export function useRedactSearch({
         current.map((c) => (c.id === id ? { ...c, checked: !c.checked } : c)),
       ),
     setAll: (checked) => setCandidates((current) => current.map((c) => ({ ...c, checked }))),
+    setChecked: (ids, checked) => {
+      const chosen = new Set(ids);
+      setCandidates((current) => current.map((c) => (chosen.has(c.id) ? { ...c, checked } : c)));
+    },
     focusOn: (id) => {
       setFocus(id);
       if (timer.current) clearTimeout(timer.current);

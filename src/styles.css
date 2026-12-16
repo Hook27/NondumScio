@@ -4276,6 +4276,73 @@ button.outline__entry:hover,
   margin: 0.25rem 0 0;
 }
 
+/* Per soort: een vinkje per soort, uitklapbaar per waarde. */
+.search__kinds {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.search__kinds .convert__label {
+  padding: 0;
+}
+
+.search__kind-list,
+.search__value-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search__kind {
+  padding: 0.2rem 0;
+}
+
+.search__check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+  cursor: pointer;
+}
+
+.search__check input {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--accent);
+}
+
+.search__kind-name {
+  font-weight: 600;
+}
+
+.search__count {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.search__values {
+  margin: 0.15rem 0 0 1.6rem;
+}
+
+.search__values summary {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.search__value-list {
+  max-height: 10rem;
+  padding: 0.25rem 0;
+  overflow-y: auto;
+}
+
+.search__value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .search__hits {
   max-height: 16rem;
   margin: 0.5rem 0;

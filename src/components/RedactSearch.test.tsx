@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DocumentProvider } from '../document/DocumentContext';
 import { messages } from '../i18n';
+import { format } from '../i18n/format';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import type { LoadedPdf } from '../pdf/loader';
 import type { PageText } from '../search/pageText';
@@ -92,6 +93,13 @@ const search = async (text: string) => {
   fireEvent.click(button(s.find));
 };
 const shapes = () => document.querySelectorAll('[data-annotation]');
+/** De vinkjes in de lijst met treffers, van boven naar beneden. */
+const listChecks = () =>
+  [
+    ...screen
+      .getByRole('list', { name: s.list })
+      .querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+  ].map((box) => box.checked);
 const candidates = () => document.querySelectorAll('[data-candidate]');
 
 beforeEach(() => {
@@ -189,6 +197,107 @@ describe('Redigeren: zoeken en markeren', () => {
       '123456782',
       '3 mei 1990',
     ]);
+  });
+
+  it('per soort: een vinkje voor de hele soort, met het aantal plekken en waarden', async () => {
+    await setup();
+    fireEvent.click(screen.getByLabelText(s.email));
+    await search('geheim');
+    await screen.findByText('3 treffers op 2 pagina’s.');
+    const kinds = screen.getByRole('group', { name: s.byKind });
+    const terms = within(kinds).getByRole('checkbox', {
+      name: `${s.kinds.term} 2 plekken, steeds dezelfde`,
+    }) as HTMLInputElement;
+    const mails = within(kinds).getByRole('checkbox', {
+      name: `${s.kinds.email} 1 plek`,
+    }) as HTMLInputElement;
+    expect([terms.checked, mails.checked]).toEqual([true, true]);
+    // Eén waarde per soort: dan is er niets uit te klappen.
+    expect(kinds.querySelector('details')).toBeNull();
+
+    // De zoektermen uit: in de lijst en op de pagina's gaan ze mee uit; alleen het adres blijft.
+    fireEvent.click(terms);
+    expect(terms.checked).toBe(false);
+    expect(listChecks()).toEqual([false, true, false]);
+    expect(candidates()[0]!.classList.contains('annotate-candidate--off')).toBe(true);
+    expect(button(/Zet vakken \(1\)/)).toBeTruthy();
+  });
+
+  it('half aangevinkt als een deel aan staat; een klik zet dan alles aan', async () => {
+    await setup();
+    await search('geheim');
+    await screen.findByText('2 treffers op 2 pagina’s.');
+    const terms = screen.getByRole('checkbox', {
+      name: new RegExp(`^${s.kinds.term}`),
+    }) as HTMLInputElement;
+    fireEvent.click(screen.getByRole('checkbox', { name: /Treffer 2, pagina 2/ }));
+    expect(terms.indeterminate).toBe(true);
+    expect(terms.checked).toBe(false);
+    fireEvent.click(terms);
+    expect(terms.indeterminate).toBe(false);
+    expect(terms.checked).toBe(true);
+    expect(listChecks()).toEqual([true, true]);
+  });
+
+  it('per waarde: één nummer op alle plekken uit, ook in een andere schrijfwijze', async () => {
+    fake.texts[2] = textOf(LONG, 'BSN 123456782 en 111222333', 'Nog eens: 123 456 782');
+    await setup();
+    fireEvent.click(screen.getByLabelText(s.bsn));
+    fireEvent.click(button(s.find));
+    await screen.findByText('3 treffers op 1 pagina.');
+    const kind = screen.getByRole('checkbox', {
+      name: `${s.kinds.bsn} 3 plekken, 2 verschillende`,
+    }) as HTMLInputElement;
+    const details = document.querySelector<HTMLDetailsElement>('.search__values')!;
+    expect(details.open).toBe(false);
+    expect(within(details).getByText(s.values)).toBeTruthy();
+    const often = within(details).getByRole('checkbox', { name: '123456782 ×2' });
+    within(details).getByRole('checkbox', { name: '111222333 ×1' });
+
+    fireEvent.click(often);
+    expect(listChecks()).toEqual([false, true, false]);
+    expect(kind.indeterminate).toBe(true);
+    expect(button(/Zet vakken \(1\)/)).toBeTruthy();
+    // En weer aan.
+    fireEvent.click(often);
+    expect(listChecks()).toEqual([true, true, true]);
+    expect(kind.checked).toBe(true);
+  });
+
+  it('zegt dat treffers nog geen vakken zijn, tot je Zet vakken kiest', async () => {
+    await setup();
+    const status = () => document.querySelector('.tools-status p')!.textContent;
+    await search('geheim');
+    await screen.findByText('2 treffers op 2 pagina’s.');
+    expect(status()).toContain(nl.redact.none);
+    expect(status()).toContain(format(s.waitingOther, { n: 2 }));
+    // De knop staat boven de lange lijst, direct onder Per soort.
+    const apply = button(/Zet vakken \(2\)/);
+    const list = screen.getByRole('list', { name: s.list });
+    const kinds = screen.getByRole('group', { name: s.byKind });
+    expect(kinds.compareDocumentPosition(apply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(apply.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Met Voorbeeld aan: een melding dat de oranje treffers nog niet zwart worden.
+    fireEvent.click(screen.getByLabelText(nl.redact.preview));
+    expect(screen.getByText(s.previewWaiting)).toBeTruthy();
+
+    fireEvent.click(apply);
+    expect(status()).not.toContain(format(s.waitingOther, { n: 2 }));
+    expect(screen.queryByText(s.previewWaiting)).toBeNull();
+  });
+
+  it('na Treffers wissen wacht er niets meer', async () => {
+    await setup();
+    await search('geheim');
+    await screen.findByText('2 treffers op 2 pagina’s.');
+    expect(document.querySelector('.tools-status p')!.textContent).toContain(
+      format(s.waitingOther, { n: 2 }),
+    );
+    fireEvent.click(button(s.clear));
+    expect(document.querySelector('.tools-status p')!.textContent).not.toContain(
+      format(s.waitingOther, { n: 2 }),
+    );
   });
 
   it('meldt dat er niets gevonden is', async () => {
