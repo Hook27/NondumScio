@@ -169,6 +169,28 @@ describe('Redigeren: zoeken en markeren', () => {
     expect(screen.getByRole('list', { name: s.list }).textContent).toContain('jan@voorbeeld.nl');
   });
 
+  it('vindt een BSN en een geboortedatum, maar niet een gewoon nummer of de briefdatum', async () => {
+    fake.texts[2] = textOf(
+      LONG,
+      'Den Haag, 1 april 2024',
+      'BSN 123456782, nr 123456789',
+      'Geboren op 3 mei 1990',
+    );
+    await setup();
+    for (const label of [s.bsn, s.birthdate, s.document, s.plate]) {
+      expect(screen.getByLabelText(label)).toBeTruthy();
+    }
+    fireEvent.click(screen.getByLabelText(s.bsn));
+    fireEvent.click(screen.getByLabelText(s.birthdate));
+    fireEvent.click(button(s.find));
+    expect(await screen.findByText('2 treffers op 1 pagina.')).toBeTruthy();
+    const list = screen.getByRole('list', { name: s.list });
+    expect([...list.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual([
+      '123456782',
+      '3 mei 1990',
+    ]);
+  });
+
   it('meldt dat er niets gevonden is', async () => {
     await setup();
     await search('bestaatniet');

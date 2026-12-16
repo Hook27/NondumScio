@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { messages } from './helpers';
-import { download, drag, isBlack, openRedactWith, pixels, textOf } from './redact-helpers';
+import { download, drag, isBlack, leaks, openRedactWith, pixels, textOf } from './redact-helpers';
 
 const nl = messages.nl;
 const s = nl.redact.search;
@@ -239,5 +239,59 @@ test.describe('redigeren: zoeken op een gescande pagina (OCR)', () => {
     colors.forEach((color, i) =>
       expect(isBlack(color), `punt ${i}: ${color.join(',')}`).toBe(true),
     );
+  });
+});
+
+test.describe('redigeren: patronen voor persoonsgegevens', () => {
+  const BSN = '123456782';
+  const BIRTH = '3 mei 1990';
+  const PASSPORT = 'XR1234567';
+  const PLATE = 'AB-123-C';
+
+  /** Eén pagina met de vier soorten, en een briefdatum en een ordernummer die moeten blijven. */
+  async function makePersonPdf(): Promise<Buffer> {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const page = doc.addPage([595, 842]);
+    const lines = [
+      'Den Haag, 1 april 2024',
+      `BSN ${BSN}, ordernummer 123456789`,
+      `Geboren op ${BIRTH} te Utrecht`,
+      `Paspoort ${PASSPORT}`,
+      `Kenteken ${PLATE}`,
+    ];
+    lines.forEach((text, i) =>
+      page.drawText(text, { x: 60, y: 700 - i * 40, size: SIZE, font, color: rgb(0, 0, 0) }),
+    );
+    return Buffer.from(await doc.save());
+  }
+
+  test('vindt BSN, geboortedatum, paspoortnummer en kenteken, en die worden zwart', async ({
+    page,
+  }) => {
+    await openRedactWith(page, await makePersonPdf());
+    for (const label of [s.bsn, s.birthdate, s.document, s.plate]) {
+      await page.getByLabel(label).check();
+    }
+    await page.getByRole('button', { name: s.find }).click();
+    await expect(page.getByText('4 treffers op 1 pagina.')).toBeVisible();
+    const marks = page.getByRole('list', { name: s.list }).locator('mark');
+    await expect(marks).toHaveText([BSN, BIRTH, PASSPORT, PLATE]);
+
+    await page.getByRole('button', { name: 'Zet vakken (4)' }).click();
+    await expect(boxes(page)).toHaveCount(4);
+    const result = await download(page);
+    for (const secret of [BSN, BIRTH, PASSPORT, PLATE]) {
+      expect(await leaks(result, secret), secret).toBe(false);
+    }
+  });
+
+  test('is toegankelijk met alle patronen aangevinkt', async ({ page }) => {
+    await openRedactWith(page, await makePersonPdf());
+    for (const label of [s.bsn, s.birthdate, s.document, s.plate]) {
+      await page.getByLabel(label).check();
+    }
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations).toEqual([]);
   });
 });
