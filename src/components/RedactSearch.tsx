@@ -1,8 +1,10 @@
+import { useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import { useI18n } from '../i18n/LanguageContext';
 import { format, plural } from '../i18n/format';
 import { memo } from '../lib/memo';
 import { useStable } from '../lib/useStable';
 import type { PageItem } from '../pages/plan';
+import { groupCandidates, type CheckState, type KindGroup } from '../search/groups';
 import { PATTERN_IDS } from '../search/patterns';
 import { MAX_CANDIDATES, type Candidate } from '../search/run';
 import type { RedactSearch } from '../search/useRedactSearch';
@@ -26,10 +28,12 @@ export function RedactSearchPanel({
   const chosen = candidates.filter((candidate) => candidate.checked).length;
   const pageCount = new Set(candidates.map((candidate) => candidate.page)).size;
   // De lijst tekent niet opnieuw als er alleen iets op de pagina's gebeurt (bijvoorbeeld slepen).
-  const { toggle, focusOn } = useStable({
+  const { toggle, focusOn, setChecked } = useStable({
     toggle: (id: number) => search.toggle(id),
     focusOn: (id: number) => search.focusOn(id),
+    setChecked: (ids: readonly number[], checked: boolean) => search.setChecked(ids, checked),
   });
+  const groups = useMemo(() => groupCandidates(candidates), [candidates]);
 
   const togglePattern = (id: (typeof PATTERN_IDS)[number], on: boolean) =>
     search.setForm({
@@ -175,6 +179,7 @@ export function RedactSearchPanel({
               {s.checkNone}
             </button>
           </div>
+          <KindList groups={groups} setChecked={setChecked} />
           <HitList candidates={candidates} pages={pages} toggle={toggle} focusOn={focusOn} />
           <div class="annotate__row">
             <button type="button" class="button" disabled={chosen === 0} onClick={search.apply}>
@@ -189,6 +194,91 @@ export function RedactSearchPanel({
     </fieldset>
   );
 }
+
+/**
+ * Een vinkje met drie standen: aan, uit, of half (een deel staat aan). Een klik op half zet alles
+ * aan, zoals gebruikelijk. De halve stand is de eigenschap `indeterminate` van het vakje zelf;
+ * schermlezers lezen die voor als "gedeeltelijk".
+ */
+function TriCheck({
+  state,
+  onChange,
+}: {
+  state: CheckState;
+  onChange: (checked: boolean) => void;
+}) {
+  const box = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (box.current) box.current.indeterminate = state === 'mixed';
+  }, [state]);
+  return (
+    <input
+      ref={box}
+      type="checkbox"
+      checked={state === 'on'}
+      onChange={() => onChange(state !== 'on')}
+    />
+  );
+}
+
+/**
+ * De treffers per soort, met per soort een vinkje voor alles van die soort, en uitklapbaar per
+ * waarde (met hoe vaak die voorkomt). Tekent alleen opnieuw als de groepen veranderen.
+ */
+const KindList = memo(function KindList({
+  groups,
+  setChecked,
+}: {
+  groups: KindGroup[];
+  setChecked: (ids: readonly number[], checked: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const s = t.redact.search;
+  const count = (group: KindGroup) =>
+    group.ids.length === 1
+      ? s.placesOne
+      : `${format(s.placesOther, { n: group.ids.length })}, ${plural(
+          group.values.length,
+          s.valuesOne,
+          format(s.valuesOther, { n: group.values.length }),
+        )}`;
+  return (
+    <fieldset class="search__kinds">
+      <legend class="convert__label">{s.byKind}</legend>
+      <ul class="search__kind-list">
+        {groups.map((group) => (
+          <li key={group.kind} class="search__kind" data-kind={group.kind}>
+            <label class="search__check">
+              <TriCheck state={group.state} onChange={(on) => setChecked(group.ids, on)} />
+              <span class="search__kind-name">{s.kinds[group.kind]}</span>{' '}
+              <span class="search__count">{count(group)}</span>
+            </label>
+            {/* Met één waarde doet een vinkje per waarde hetzelfde als dat van de soort. */}
+            {group.values.length > 1 && (
+              <details class="search__values">
+                <summary>{s.values}</summary>
+                <ul class="search__value-list">
+                  {group.values.map((value) => (
+                    <li key={value.key}>
+                      <label class="search__check">
+                        <TriCheck
+                          state={value.state}
+                          onChange={(on) => setChecked(value.ids, on)}
+                        />
+                        <span class="search__value">{value.text}</span>{' '}
+                        <span class="search__count">×{value.ids.length}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </li>
+        ))}
+      </ul>
+    </fieldset>
+  );
+});
 
 /** De lijst met treffers; tekent alleen opnieuw als de treffers of de pagina's veranderen. */
 const HitList = memo(function HitList({
