@@ -1,8 +1,9 @@
 import type { PDFDocument as PdfLibDocument } from 'pdf-lib';
 import { annotationsOf, hasRedactions, type Annotation } from '../annotations/model';
+import type { WatermarkPlan } from '../annotations/watermark';
 import { remapOutline, type BookmarkNode, type OutlineEntry } from '../outline/outline';
 import { docOrder, type PageItem } from '../pages/plan';
-import { drawAnnotations, type FontCache } from './annotate';
+import { drawAnnotations, drawWatermark, type FontCache } from './annotate';
 import { readFileBytes } from '../lib/readFile';
 import { pruneUnreachable } from './prune';
 import type { RedactionReport } from './redact';
@@ -54,6 +55,11 @@ export type BuildOptions = {
    * doen niet mee.
    */
   annotations?: readonly Annotation[];
+  /**
+   * Het watermerk (zie `annotations/watermark`): op de pagina's in `keys`, bovenop de inhoud en
+   * de annotaties. Op een pagina met een redactievak komt het mee in de afbeelding.
+   */
+  watermark?: WatermarkPlan | null;
   /**
    * Hoe pagina's met redactievakken worden afgehandeld: ze worden afbeeldingen (zie `redact.ts`).
    * Zonder opgave gelden de standaardwaarden; redactievakken doen altijd mee, dus ook als een
@@ -158,7 +164,7 @@ export async function buildPdf(
 async function buildPlain(
   sources: SourceBytes,
   pages: readonly PageItem[],
-  { bookmarks, outlines, dropBookmarks = false, annotations = [] }: BuildOptions,
+  { bookmarks, outlines, dropBookmarks = false, annotations = [], watermark = null }: BuildOptions,
   report: PartReport,
 ): Promise<Uint8Array> {
   if (pages.length === 0) throw new PdfSaveError('failed');
@@ -189,6 +195,9 @@ async function buildPlain(
       for (const item of pages) {
         const page = sourcePages[item.source]!;
         await drawAnnotations(lib, doc, page, annotationsOf(annotations, item.key), fonts);
+        if (watermark?.keys.has(item.key)) {
+          await drawWatermark(lib, doc, page, watermark, item.rotation, fonts);
+        }
         page.setRotation(rotated(page.getRotation().angle, item.rotation));
         doc.addPage(page);
       }
@@ -203,7 +212,7 @@ async function buildPlain(
       return await doc.save();
     }
 
-    const out = await assemble(lib, docs, pages, annotations, report);
+    const out = await assemble(lib, docs, pages, annotations, report, watermark);
     if (bookmarks) setBookmarks(lib, out, outlineEntries(bookmarks, pages, outlines), true);
     else if (outlines) setBookmarks(lib, out, keptOutlines(pages, outlines), false);
     return await out.save();
@@ -228,6 +237,7 @@ export function withSignal(run: RedactionRun | undefined, signal: AbortSignal | 
  * dan staan niet alle delen tegelijk in het geheugen, en is de teruggegeven lijst leeg.
  *
  * Met `titles` krijgt elk deel een eigen titel (bij splitsen op bladwijzers: die van de bladwijzer).
+ * Met `watermark` komt het watermerk op de pagina's die erbij horen, in welk deel ze ook vallen.
  * `onPart` krijgt per deel ook een verslag mee (zie `PartReport`).
  */
 export async function buildParts(
@@ -239,6 +249,7 @@ export async function buildParts(
   onPart?: (bytes: Uint8Array, index: number, report: PartReport) => void,
   titles?: readonly string[],
   signal?: AbortSignal,
+  watermark: WatermarkPlan | null = null,
 ): Promise<Uint8Array[]> {
   if (parts.length === 0 || parts.some((part) => part.length === 0)) {
     throw new PdfSaveError('failed');
@@ -254,7 +265,7 @@ export async function buildParts(
       // Afgebroken (Stoppen, of de taak verlaten): geen volgend deel meer.
       signal?.throwIfAborted();
       const report: PartReport = { untrimmed: 0 };
-      const out = await assemble(lib, docs, part, annotations, report);
+      const out = await assemble(lib, docs, part, annotations, report, watermark);
       const title = titles?.[index];
       if (title) out.setTitle(title);
       const bytes = await out.save();
@@ -331,6 +342,7 @@ async function assemble(
   pages: readonly PageItem[],
   annotations: readonly Annotation[] = [],
   report?: PartReport,
+  watermark: WatermarkPlan | null = null,
 ) {
   const rotated = rotation(lib);
   // Anders haalt het kopiëren via koppelingen pagina's mee die niet meedoen (zie `links.ts`).
@@ -365,6 +377,9 @@ async function assemble(
   for (const item of pages) {
     const page = copies.get(`${item.doc}:${item.source}`)!;
     await drawAnnotations(lib, out, page, annotationsOf(annotations, item.key), fonts);
+    if (watermark?.keys.has(item.key)) {
+      await drawWatermark(lib, out, page, watermark, item.rotation, fonts);
+    }
     page.setRotation(rotated(page.getRotation().angle, item.rotation));
     out.addPage(page);
   }

@@ -59,6 +59,7 @@ export function PageEditor() {
     activeSources,
     annotations,
     redaction,
+    watermarkPlan,
     sourceOf,
     add,
     adding,
@@ -213,6 +214,7 @@ export function PageEditor() {
       );
       return buildPdf(await readSources(files, current.pages), current.pages, {
         annotations,
+        watermark: watermarkPlan,
         onReport: (report) => (untrimmed = report.untrimmed),
         // Bij meer bestanden komen de pagina's in een nieuw document: de bladwijzers gaan dan mee.
         ...(bookmarks.keep

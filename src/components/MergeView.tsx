@@ -44,6 +44,7 @@ export function MergeView() {
     activeSources,
     annotations,
     redaction,
+    watermarkPlan,
     undo,
     redo,
     unsaved,
@@ -84,6 +85,7 @@ export function MergeView() {
       );
       const options = {
         annotations,
+        watermark: watermarkPlan,
         redaction: { ...redaction, ...progress },
         signal,
         ...(bookmarks.keep

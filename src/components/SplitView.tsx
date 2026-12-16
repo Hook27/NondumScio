@@ -55,7 +55,8 @@ type SaveState =
  * gaan als één ZIP.
  */
 export function SplitView() {
-  const { doc, pages, activeSources, sourceOf, annotations, redaction, undo, redo } = useDocument();
+  const { doc, pages, activeSources, sourceOf, annotations, redaction, watermarkPlan, undo, redo } =
+    useDocument();
   useUndoShortcuts(undo, redo);
   const { t } = useI18n();
   const desktop = useDesktop();
@@ -146,6 +147,7 @@ export function SplitView() {
       onPart,
       titles,
       signal,
+      watermarkPlan,
     );
   };
 

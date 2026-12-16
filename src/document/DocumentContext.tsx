@@ -10,6 +10,13 @@ import {
 } from 'preact/hooks';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { Annotation } from '../annotations/model';
+import {
+  DEFAULT_WATERMARK,
+  sameWatermark,
+  watermarkPlan,
+  type Watermark,
+  type WatermarkPlan,
+} from '../annotations/watermark';
 import { DEFAULT_REDACTION, type RedactionOptions } from '../pdf/redactOptions';
 import {
   docOrder,
@@ -114,6 +121,14 @@ type DocApi = {
   /** Hoe redactie wordt uitgevoerd (resolutie, documentgegevens), bij elke download met redactievakken. */
   redaction: RedactionOptions;
   setRedaction: (change: Partial<RedactionOptions>) => void;
+  /**
+   * Het watermerk (in te stellen bij Bewerken), voor het hele document. Hoort niet bij ongedaan
+   * maken; begint uit bij elk nieuw document.
+   */
+  watermark: Watermark;
+  setWatermark: (change: Partial<Watermark>) => void;
+  /** Wat er bij een download aan watermerk op de pagina's komt; `null` als er geen komt. */
+  watermarkPlan: WatermarkPlan | null;
   /** Gewijzigd sinds het openen of de laatste download. */
   unsaved: boolean;
   /**
@@ -168,6 +183,9 @@ export function DocumentProvider({
   const [bookmarks, setBookmarks] = useState<Bookmarks>(NO_BOOKMARKS);
   const [outlineView, setOutlineViewState] = useState<OutlineView>(CLOSED_OUTLINE);
   const [redaction, setRedactionState] = useState<RedactionOptions>(DEFAULT_REDACTION);
+  const [watermark, setWatermarkState] = useState<Watermark>(DEFAULT_WATERMARK);
+  // Het watermerk bij de laatste download (of het begin), naast `saved`.
+  const [savedWatermark, setSavedWatermark] = useState<Watermark>(DEFAULT_WATERMARK);
   // De bewerkingen (pagina's en annotaties) horen bij wat er open staat en blijven bewaard als
   // je van taak wisselt. Alles samen één ongedaan-maken-reeks: je laatste stap, waar je die ook deed.
   const [history, setHistory] = useState<History<Snapshot>>(() => startHistory(EMPTY));
@@ -283,6 +301,8 @@ export function DocumentProvider({
       setSaved(start);
       setBookmarks(NO_BOOKMARKS);
       setOutlineViewState(CLOSED_OUTLINE);
+      setWatermarkState(DEFAULT_WATERMARK);
+      setSavedWatermark(DEFAULT_WATERMARK);
       setDoc({ status: 'ready', sources });
       setFileErrors(errors);
     },
@@ -326,12 +346,18 @@ export function DocumentProvider({
     setFileErrors([]);
     setBookmarks(NO_BOOKMARKS);
     setOutlineViewState(CLOSED_OUTLINE);
+    setWatermarkState(DEFAULT_WATERMARK);
+    setSavedWatermark(DEFAULT_WATERMARK);
     setDoc({ status: 'empty' });
   }, [release]);
 
   const setRedaction = useCallback(
     (change: Partial<RedactionOptions>) =>
       setRedactionState((current) => ({ ...current, ...change })),
+    [],
+  );
+  const setWatermark = useCallback(
+    (change: Partial<Watermark>) => setWatermarkState((current) => ({ ...current, ...change })),
     [],
   );
   const setBookmarksOn = useCallback(
@@ -407,17 +433,25 @@ export function DocumentProvider({
 
   const beginSave = useCallback(() => {
     const snapshot = history.present;
+    const mark = watermark;
     // `latest` telt elke keer dat een document geopend of gesloten wordt.
     const opened = latest.current;
     return () => {
-      if (latest.current === opened) setSaved(snapshot);
+      if (latest.current !== opened) return;
+      setSaved(snapshot);
+      setSavedWatermark(mark);
     };
-  }, [history.present]);
+  }, [history.present, watermark]);
   const unsaved =
     doc.status === 'ready' &&
     saved !== null &&
     (!samePlan(history.present.pages, saved.pages) ||
-      history.present.annotations !== saved.annotations);
+      history.present.annotations !== saved.annotations ||
+      !sameWatermark(watermark, savedWatermark));
+  const plannedWatermark = useMemo(
+    () => watermarkPlan(watermark, history.present.pages),
+    [watermark, history.present.pages],
+  );
 
   // Wie de pagina sluit met niet-gedownloade wijzigingen, krijgt een waarschuwing van de browser.
   // Bewust direct bij het tekenen (layout-effect): zo staat de waarschuwing aan op het
@@ -460,6 +494,9 @@ export function DocumentProvider({
       newAnnotationId,
       redaction,
       setRedaction,
+      watermark,
+      setWatermark,
+      watermarkPlan: plannedWatermark,
       unsaved,
       beginSave,
       bookmarks,
@@ -488,6 +525,9 @@ export function DocumentProvider({
     redo,
     redaction,
     setRedaction,
+    watermark,
+    setWatermark,
+    plannedWatermark,
     unsaved,
     beginSave,
     bookmarks,

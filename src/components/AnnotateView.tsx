@@ -31,6 +31,7 @@ import {
   type SaveErrorCode,
 } from '../pdf/save';
 import { AnnotatePage, pageInfo, type AnnotateController } from './AnnotatePage';
+import { WatermarkPanel } from './WatermarkPanel';
 import { displaySize } from '../annotations/geometry';
 import { ZOOM_KEYS, nextZoom, realPercent, realWidth } from '../lib/zoom';
 import { FileList } from './FilesParts';
@@ -136,6 +137,9 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
     annotations,
     redaction,
     setRedaction,
+    watermark,
+    setWatermark,
+    watermarkPlan,
     annotate,
     newAnnotationId,
     undo,
@@ -158,6 +162,7 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
     <>
       <p>{redactMode ? rt.hint : t.edit.hint}</p>
       {redactMode && <p>{rt.search.hint}</p>}
+      {!redactMode && <p>{t.edit.watermark.hint}</p>}
       <p>{redactMode ? rt.shortcuts : t.edit.shortcuts}</p>
     </>,
   );
@@ -497,6 +502,7 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
       );
       return buildPdf(await readSources(files, pages), pages, {
         annotations,
+        watermark: watermarkPlan,
         // Bij meer bestanden komen de pagina's in een nieuw document: de bladwijzers gaan dan mee.
         ...(bookmarks.keep
           ? { outlines: await outlinesOf(activeSources) }
@@ -539,7 +545,11 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
   const { redactedPages } = counts;
   const unsupported = redactMode
     ? []
-    : unsupportedChars(counts.text + (draft?.kind === 'text' ? draft.text : ''));
+    : unsupportedChars(
+        counts.text +
+          (draft?.kind === 'text' ? draft.text : '') +
+          (watermark.on ? watermark.text : ''),
+      );
   const columns = zoom.kind === 'overview' ? zoom.columns : 1;
   // In het overzicht delen de pagina's de breedte, met de ruimte ertussen eraf.
   const pageWidth = columns > 1 ? (fitWidth - (columns - 1) * PAGE_GAP) / columns : fitWidth;
@@ -755,6 +765,13 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
               )}
             </fieldset>
           )}
+          {!redactMode && (
+            <WatermarkPanel
+              watermark={watermark}
+              pageCount={pages.length}
+              onChange={setWatermark}
+            />
+          )}
 
           <div class="tools-status">
             <p class="page-editor__status" aria-live="polite">
@@ -918,6 +935,7 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
                     annotations={annotationsByPage.get(page.key) ?? NO_ANNOTATIONS}
                     candidates={redactMode ? candidatesByPage.get(page.key) : undefined}
                     draft={draft?.page === page.key ? draft : null}
+                    watermark={watermarkPlan?.keys.has(page.key) ? watermarkPlan : null}
                     controller={controller}
                   />
                 </li>
