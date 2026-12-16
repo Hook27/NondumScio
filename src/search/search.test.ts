@@ -3,7 +3,7 @@ import type { Annotation } from '../annotations/model';
 import type { PageItem } from '../pages/plan';
 import { foldChars, foldTerm } from './fold';
 import { boxesFor, buildPageText, makeRun, visibleCount, type PageText } from './pageText';
-import { findHits, parseTerms, type SearchSpec } from './patterns';
+import { PATTERN_IDS, elevenProof, findHits, parseTerms, type SearchSpec } from './patterns';
 import {
   MAX_CANDIDATES,
   SearchCancelled,
@@ -114,6 +114,114 @@ describe('findHits: patronen', () => {
       hitsIn('1234 AB Utrecht, 5678CD Gouda, 2019 en meer', { patterns: ['postcode'] }),
     ).toEqual(['1234 AB', '5678CD']);
     expect(hitsIn('1234 SS Ergens', { patterns: ['postcode'] })).toEqual([]);
+  });
+
+  it('BSN: negen cijfers die de 11-proef doorstaan, ook met punten of spaties', () => {
+    expect(
+      hitsIn('BSN 123456782, 111222333; ook 1234.56.782, 123.456.782 en 123 456 782.', {
+        patterns: ['bsn'],
+      }),
+    ).toEqual(['123456782', '111222333', '1234.56.782', '123.456.782', '123 456 782']);
+    // Klopt de proef niet, of zijn het negen nullen: geen BSN.
+    expect(hitsIn('Nr 123456789 en 000000000', { patterns: ['bsn'] })).toEqual([]);
+  });
+
+  it('BSN: niet midden in een langer getal, een bedrag of een telefoonnummer', () => {
+    expect(
+      hitsIn(
+        'Tel 0612345678, 1123456782, 1234567820, bedrag 1.123.456.782, 123456782,50, A123456782 en 123456782B',
+        { patterns: ['bsn'] },
+      ),
+    ).toEqual([]);
+  });
+
+  it('de 11-proef', () => {
+    expect(elevenProof('123456782')).toBe(true);
+    expect(elevenProof('1234.56.782')).toBe(true);
+    expect(elevenProof('123456783')).toBe(false);
+    expect(elevenProof('000000000')).toBe(false);
+    expect(elevenProof('12345678')).toBe(false);
+  });
+
+  it('geboortedatum: alleen de datum vlak na een sleutelwoord wordt een treffer', () => {
+    expect(
+      hitsIn(
+        'Geboren op 12 maart 1985 te Utrecht. Geboortedatum: 01-02-1990, geb. 31/12/85, ' +
+          'born March 12, 1985, Date of birth 3 Jan. 1970, DOB 1985-03-12, birthdate 7.8.2001',
+        { patterns: ['birthdate'] },
+      ),
+    ).toEqual([
+      '12 maart 1985',
+      '01-02-1990',
+      '31/12/85',
+      'March 12, 1985',
+      '3 Jan. 1970',
+      '1985-03-12',
+      '7.8.2001',
+    ]);
+  });
+
+  it('geboortedatum: geen briefdatum, geen datum ver weg en geen datum die niet bestaat', () => {
+    expect(
+      hitsIn(
+        'Den Haag, 1 april 2024. Ongeboren 2 mei 2020. Geboren in een heel ander jaar dan je zou denken, namelijk 3 mei 1990. Geboren 45-13-2000, geb. 2025-02-30, geboren 31-04-1990, geboren 01-02-19901',
+        { patterns: ['birthdate'] },
+      ),
+    ).toEqual([]);
+  });
+
+  it('geboortedatum: ook met accenten en hoofdletters in de tekst op de goede plek', () => {
+    // De "é" wordt bij het zoeken "e"; de treffer moet toch precies de datum aanwijzen.
+    expect(hitsIn('Né(e) / GEBOREN: 9 MEI 1999 – klaar', { patterns: ['birthdate'] })).toEqual([
+      '9 MEI 1999',
+    ]);
+  });
+
+  it('documentnummer: de Nederlandse indeling, met minstens twee cijfers en zonder O', () => {
+    expect(
+      hitsIn('Paspoort NW92BD1F2, ID-kaart SPECI2014 en XR1234567.', { patterns: ['document'] }),
+    ).toEqual(['NW92BD1F2', 'SPECI2014', 'XR1234567']);
+    expect(
+      hitsIn('OVERHEID9 ABCDEFGH1 NO1234567 nw92bd1f2 XR12345678 BELASTING12', {
+        patterns: ['document'],
+      }),
+    ).toEqual([]);
+  });
+
+  it('kenteken: alle Nederlandse indelingen, met streepjes', () => {
+    const plates = [
+      'AB-12-34',
+      '12-34-AB',
+      '12-AB-34',
+      'AB-12-CD',
+      'AB-CD-12',
+      '12-AB-CD',
+      '12-ABC-3',
+      '1-ABC-23',
+      'AB-123-C',
+      'A-123-BC',
+      'ABC-12-D',
+      'A-12-BCD',
+      '1-AB-234',
+      '123-AB-4',
+    ];
+    expect(hitsIn(`Auto's: ${plates.join(', ')}.`, { patterns: ['plate'] })).toEqual(plates);
+  });
+
+  it('kenteken: niet zonder streepjes, in kleine letters, als datum of in een langere code', () => {
+    expect(
+      hitsIn('AB123C, ab-123-c, 12-03-85, AB-12-34-56, X-AB-12-34, ABCD-12-34', {
+        patterns: ['plate'],
+      }),
+    ).toEqual([]);
+  });
+
+  it('elk patroon heeft een eigen soort, en in de volgorde van de bediening staat BSN eerst', () => {
+    expect(PATTERN_IDS[0]).toBe('bsn');
+    expect(new Set(PATTERN_IDS).size).toBe(8);
+    const text = 'BSN 123456782, geboren 1-2-1990, ID XR1234567, auto AB-123-C.';
+    const kinds = findHits([...text], spec({ patterns: [...PATTERN_IDS] })).map((hit) => hit.kind);
+    expect(kinds).toEqual(['bsn', 'birthdate', 'document', 'plate']);
   });
 
   it('combineert termen en patronen op een pagina', () => {

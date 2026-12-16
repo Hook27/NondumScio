@@ -5,9 +5,20 @@ import { foldChars, foldTerm } from './fold';
  * reguliere expressie kan niet; die kan de pagina laten vastlopen en is lastig te begrijpen.
  */
 
-export type PatternId = 'email' | 'iban' | 'phone' | 'postcode';
+export type PatternId =
+  'bsn' | 'email' | 'phone' | 'iban' | 'birthdate' | 'document' | 'plate' | 'postcode';
 
-export const PATTERN_IDS: readonly PatternId[] = ['email', 'iban', 'phone', 'postcode'];
+/** De volgorde in de bediening: wat iemand het meest aanwijst eerst, de postcode als laatste. */
+export const PATTERN_IDS: readonly PatternId[] = [
+  'bsn',
+  'email',
+  'phone',
+  'iban',
+  'birthdate',
+  'document',
+  'plate',
+  'postcode',
+];
 
 export type SearchSpec = {
   /** Letterlijke termen; hoofdletters en accenten maken niet uit. */
@@ -20,10 +31,59 @@ export type SearchSpec = {
 /** Een plek in de tekens van een pagina: van `start` tot (niet tot en met) `end`. */
 export type Hit = { start: number; end: number; kind: 'term' | PatternId };
 
-/** Een patroon; `accept` keurt een gevonden stuk achteraf goed (en geeft zijn lengte) of af (0). */
-type Pattern = { source: string; flags: string; accept?: (found: string) => number };
+/**
+ * Een patroon; `accept` keurt een gevonden stuk achteraf goed (en geeft zijn lengte) of af (0).
+ * Met `group` is alleen die groep van het gevonden stuk de treffer (de rest is context, zoals het
+ * woord "geboren" voor een datum).
+ */
+type Pattern = {
+  source: string;
+  flags: string;
+  accept?: (found: string) => number;
+  group?: number;
+};
+
+/** De maanden voluit en kort, in het Nederlands en het Engels (accenten zijn al weg). */
+const MONTH =
+  String.raw`(?:januari|februari|maart|april|mei|juni|juli|augustus|september|oktober|november|december` +
+  String.raw`|january|february|march|may|june|july|august|october` +
+  String.raw`|jan|feb|mrt|mar|apr|jun|jul|aug|sept|sep|okt|oct|nov|dec)\.?(?!\p{L})`;
+
+/** Een datum: 12-03-1985, 12/03/85, 12.03.1985, 1985-03-12, 12 maart 1985 of March 12, 1985. */
+const DATE =
+  String.raw`(?:\d{1,2}[-/.]\d{1,2}[-/.](?:\d{4}|\d{2})|\d{4}-\d{2}-\d{2}` +
+  String.raw`|\d{1,2} ${MONTH} \d{4}|${MONTH} \d{1,2},? \d{4})(?![\p{N}])`;
+
+/** De Nederlandse kentekens (sidecodes 1 tot en met 14), met streepjes. */
+const PLATE = [
+  'LL-DD-DD',
+  'DD-DD-LL',
+  'DD-LL-DD',
+  'LL-DD-LL',
+  'LL-LL-DD',
+  'DD-LL-LL',
+  'DD-LLL-D',
+  'D-LLL-DD',
+  'LL-DDD-L',
+  'L-DDD-LL',
+  'LLL-DD-L',
+  'L-DD-LLL',
+  'D-LL-DDD',
+  'DDD-LL-D',
+]
+  .map((code) => code.replace(/L/g, '[A-Z]').replace(/D/g, String.raw`\d`))
+  .join('|');
 
 const PATTERNS: Record<PatternId, Pattern> = {
+  bsn: {
+    // Negen cijfers, ook als 1234.56.782, 123.456.782 of 123 456 782; niet midden in een getal.
+    source:
+      String.raw`(?<![\p{L}\p{N}]|\p{N}[.,])` +
+      String.raw`(?:\d{9}|\d{4}\.\d{2}\.\d{3}|\d{3}\.\d{3}\.\d{3}|\d{3} \d{3} \d{3}|\d{4} \d{2} \d{3})` +
+      String.raw`(?![\p{L}\p{N}]|[.,]\p{N})`,
+    flags: 'gu',
+    accept: (found) => (elevenProof(found) ? found.length : 0),
+  },
   email: {
     source: String.raw`(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}`,
     flags: 'g',
@@ -47,7 +107,56 @@ const PATTERNS: Record<PatternId, Pattern> = {
     flags: 'g',
     accept: (found) => (/(SA|SD|SS)$/.test(found) ? 0 : found.length),
   },
+  birthdate: {
+    // Alleen een datum vlak na "geboren", "geboortedatum", "geb.", "born", "date of birth" of
+    // "DOB" (hoogstens 40 tekens ertussen, zonder cijfers): zo komt niet elke briefdatum mee.
+    source:
+      String.raw`(?<!\p{L})(?:geboortedatum|geboren|geb\.|date of birth|birth ?date|born|dob)(?!\p{L})` +
+      String.raw`\D{0,40}?(${DATE})`,
+    flags: 'giu',
+    group: 1,
+    accept: (found) => (possibleDate(found) ? found.length : 0),
+  },
+  document: {
+    // Een Nederlands paspoort of ID-kaart: twee letters, zes letters of cijfers, een cijfer;
+    // geen letter O. Met minstens twee cijfers, anders is het eerder een woord.
+    source: String.raw`(?<![\p{L}\p{N}])[A-NP-Z]{2}[A-NP-Z0-9]{6}\d(?![\p{L}\p{N}])`,
+    flags: 'gu',
+    accept: (found) => ((found.match(/\d/g)?.length ?? 0) >= 2 ? found.length : 0),
+  },
+  plate: {
+    // Hoofdletters en streepjes verplicht: zonder streepjes zijn er te veel andere codes.
+    source: String.raw`(?<![\p{L}\p{N}-])(?:${PLATE})(?![\p{L}\p{N}]|-[\p{L}\p{N}])`,
+    flags: 'gu',
+  },
 };
+
+/**
+ * De 11-proef van een BSN: 9·c1 + 8·c2 + … + 2·c8 − c9 is deelbaar door 11. Negen nullen tellen
+ * niet. Ongeveer 1 op de 11 willekeurige nummers van negen cijfers doorstaat de proef ook.
+ */
+export function elevenProof(found: string): boolean {
+  const digits = found.replace(/\D/g, '');
+  if (digits.length !== 9 || /^0+$/.test(digits)) return false;
+  let sum = 0;
+  for (let i = 0; i < 8; i += 1) sum += (9 - i) * Number(digits[i]);
+  sum -= Number(digits[8]);
+  return sum % 11 === 0;
+}
+
+/** Het hoogste dagnummer per maand (februari 29: het jaar telt niet mee). */
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/** Of een datum in cijfers kan bestaan (maand 1–12, een dag die in die maand bestaat); met een maandnaam altijd. */
+function possibleDate(found: string): boolean {
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(found);
+  const numeric = iso
+    ? [iso[3], iso[2]]
+    : /^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}$/.exec(found)?.slice(1, 3);
+  if (!numeric) return true;
+  const [day, month] = numeric.map(Number) as [number, number];
+  return month >= 1 && month <= 12 && day >= 1 && day <= DAYS_IN_MONTH[month - 1]!;
+}
 
 /** De rest van het IBAN-controlegetal (mod 97) van een rekeningnummer zonder spaties. */
 function ibanRemainder(compact: string): number {
@@ -106,12 +215,21 @@ export function findHits(chars: readonly string[], spec: SearchSpec): Hit[] {
       found.push({ start, end: last + 1, kind });
     }
   };
-  const scan = (regexp: RegExp, kind: Hit['kind'], accept?: (found: string) => number) => {
+  const scan = (
+    regexp: RegExp,
+    kind: Hit['kind'],
+    accept?: (found: string) => number,
+    group?: number,
+  ) => {
     for (let match = regexp.exec(folded.text); match; match = regexp.exec(folded.text)) {
-      const length = accept ? accept(match[0]) : match[0].length;
-      add(match.index, length, kind);
+      // Met een groep is alleen dat deel de treffer (zie `Pattern`).
+      const span = group === undefined ? undefined : match.indices?.[group];
+      const from = span ? span[0] : match.index;
+      const text = span ? match[group!]! : match[0];
+      const length = accept ? accept(text) : text.length;
+      add(from, length, kind);
       // Is het stuk afgekeurd, dan kan er vanaf de volgende plek nog iets anders beginnen.
-      regexp.lastIndex = match.index + Math.max(length, 1);
+      regexp.lastIndex = length > 0 ? from + length : match.index + 1;
     }
   };
 
@@ -121,7 +239,9 @@ export function findHits(chars: readonly string[], spec: SearchSpec): Hit[] {
   }
   for (const id of spec.patterns) {
     const pattern = PATTERNS[id];
-    scan(new RegExp(pattern.source, pattern.flags), id, pattern.accept);
+    // Met een groep ook de plekken van de groepen (vlag d).
+    const flags = pattern.group === undefined ? pattern.flags : `${pattern.flags}d`;
+    scan(new RegExp(pattern.source, flags), id, pattern.accept, pattern.group);
   }
 
   found.sort((a, b) => a.start - b.start || b.end - a.end);
