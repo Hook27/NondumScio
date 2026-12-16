@@ -4,6 +4,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DocumentProvider } from '../document/DocumentContext';
 import { messages } from '../i18n';
+import { format } from '../i18n/format';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import type { LoadedPdf } from '../pdf/loader';
 import type { PageText } from '../search/pageText';
@@ -261,6 +262,42 @@ describe('Redigeren: zoeken en markeren', () => {
     fireEvent.click(often);
     expect(listChecks()).toEqual([true, true, true]);
     expect(kind.checked).toBe(true);
+  });
+
+  it('zegt dat treffers nog geen vakken zijn, tot je Zet vakken kiest', async () => {
+    await setup();
+    const status = () => document.querySelector('.tools-status p')!.textContent;
+    await search('geheim');
+    await screen.findByText('2 treffers op 2 pagina’s.');
+    expect(status()).toContain(nl.redact.none);
+    expect(status()).toContain(format(s.waitingOther, { n: 2 }));
+    // De knop staat boven de lange lijst, direct onder Per soort.
+    const apply = button(/Zet vakken \(2\)/);
+    const list = screen.getByRole('list', { name: s.list });
+    const kinds = screen.getByRole('group', { name: s.byKind });
+    expect(kinds.compareDocumentPosition(apply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(apply.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Met Voorbeeld aan: een melding dat de oranje treffers nog niet zwart worden.
+    fireEvent.click(screen.getByLabelText(nl.redact.preview));
+    expect(screen.getByText(s.previewWaiting)).toBeTruthy();
+
+    fireEvent.click(apply);
+    expect(status()).not.toContain(format(s.waitingOther, { n: 2 }));
+    expect(screen.queryByText(s.previewWaiting)).toBeNull();
+  });
+
+  it('na Treffers wissen wacht er niets meer', async () => {
+    await setup();
+    await search('geheim');
+    await screen.findByText('2 treffers op 2 pagina’s.');
+    expect(document.querySelector('.tools-status p')!.textContent).toContain(
+      format(s.waitingOther, { n: 2 }),
+    );
+    fireEvent.click(button(s.clear));
+    expect(document.querySelector('.tools-status p')!.textContent).not.toContain(
+      format(s.waitingOther, { n: 2 }),
+    );
   });
 
   it('meldt dat er niets gevonden is', async () => {

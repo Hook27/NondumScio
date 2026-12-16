@@ -450,6 +450,10 @@ export const nl = {
       viaOcr: 'herkend',
       apply: 'Zet vakken ({n})',
       clear: 'Treffers wissen',
+      waitingOne: '1 treffer is nog geen vak: klik op Zet vakken',
+      waitingOther: '{n} treffers zijn nog geen vak: klik op Zet vakken',
+      previewWaiting:
+        'Het voorbeeld toont alleen vakken die gezet zijn. De oranje treffers worden pas zwart na Zet vakken.',
       appliedOne: 'Er is 1 vak gezet. Controleer het en bekijk het Voorbeeld.',
       appliedOther: 'Er zijn {n} vakken gezet. Controleer ze en bekijk het Voorbeeld.',
       errors: {

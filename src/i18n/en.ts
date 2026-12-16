@@ -438,6 +438,10 @@ export const en: Messages = {
       viaOcr: 'recognized',
       apply: 'Place boxes ({n})',
       clear: 'Clear matches',
+      waitingOne: '1 match is not a box yet: click Place boxes',
+      waitingOther: '{n} matches are not boxes yet: click Place boxes',
+      previewWaiting:
+        'The preview only shows boxes that have been placed. The orange matches only turn black after Place boxes.',
       appliedOne: '1 box was placed. Check it and look at the Preview.',
       appliedOther: '{n} boxes were placed. Check them and look at the Preview.',
       errors: {

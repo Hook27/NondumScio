@@ -180,7 +180,7 @@ export function RedactSearchPanel({
             </button>
           </div>
           <KindList groups={groups} setChecked={setChecked} />
-          <HitList candidates={candidates} pages={pages} toggle={toggle} focusOn={focusOn} />
+          {/* Boven de lange lijst, zodat de knop in beeld staat zodra je de soorten gekozen hebt. */}
           <div class="annotate__row">
             <button type="button" class="button" disabled={chosen === 0} onClick={search.apply}>
               {format(s.apply, { n: chosen })}
@@ -189,6 +189,7 @@ export function RedactSearchPanel({
               {s.clear}
             </button>
           </div>
+          <HitList candidates={candidates} pages={pages} toggle={toggle} focusOn={focusOn} />
         </>
       )}
     </fieldset>

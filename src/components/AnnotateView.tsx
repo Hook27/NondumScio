@@ -673,6 +673,9 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
                   />
                   {rt.preview}
                 </label>
+                {preview && search.candidates.length > 0 && (
+                  <p class="page-editor__status">{rt.search.previewWaiting}</p>
+                )}
                 {selected && (
                   <div class="annotate__row">
                     <button
@@ -787,6 +790,14 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
                         t.edit.countOne,
                         format(t.edit.count, { n: counts.used }),
                       ),
+                // Treffers van het zoeken zijn nog geen vakken: zeg waar het op wacht.
+                redactMode &&
+                  search.candidates.length > 0 &&
+                  plural(
+                    search.candidates.length,
+                    rt.search.waitingOne,
+                    format(rt.search.waitingOther, { n: search.candidates.length }),
+                  ),
                 unsaved && t.pages.unsaved,
               ]
                 .filter(Boolean)
