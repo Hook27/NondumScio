@@ -1,5 +1,5 @@
 import type { PDFDocument, PDFFont, PDFPage } from 'pdf-lib';
-import { baseSize, baseToPdf } from '../annotations/geometry';
+import { baseSize, baseToPdf, displaySize, fromDisplay } from '../annotations/geometry';
 import {
   BASELINE,
   HIGHLIGHT_OPACITY,
@@ -7,12 +7,16 @@ import {
   drawableText,
   type Annotation,
 } from '../annotations/model';
-import { normalizeRotation } from '../pages/plan';
+import { watermarkShape, type WatermarkPlan } from '../annotations/watermark';
+import { normalizeRotation, type Rotation } from '../pages/plan';
 
 type PdfLib = typeof import('pdf-lib');
 
-/** Het standaardlettertype (Helvetica), per document één keer ingebed en alleen als het nodig is. */
-export type FontCache = { helvetica?: PDFFont };
+/**
+ * De standaardlettertypen (Helvetica, en vet voor het watermerk), per document één keer ingebed
+ * en alleen als ze nodig zijn.
+ */
+export type FontCache = { helvetica?: PDFFont; helveticaBold?: PDFFont };
 
 /** Een kleur als "#rrggbb" in de kleurwaarden (0 tot 1) die pdf-lib verwacht. */
 function colorOf(lib: PdfLib, hex: string) {
@@ -95,5 +99,43 @@ export async function drawAnnotations(
       });
     }
   }
+  page.pushOperators(lib.popGraphicsState());
+}
+
+/**
+ * Tekent het watermerk op de pagina, bovenop de inhoud en de annotaties. De vorm wordt berekend
+ * op de pagina zoals je hem ziet, met de extra draaiing `extra` uit het pagina-plan (zie
+ * `watermarkShape`), zodat de tekst ook op een gedraaide pagina van linksonder naar rechtsboven
+ * loopt, en daarna omgerekend naar de basisstand. Net als `drawAnnotations` aanroepen vóórdat
+ * die extra draaiing is ingesteld.
+ */
+export async function drawWatermark(
+  lib: PdfLib,
+  doc: PDFDocument,
+  page: PDFPage,
+  plan: WatermarkPlan,
+  extra: Rotation,
+  fonts: FontCache,
+): Promise<void> {
+  const rotate = normalizeRotation(page.getRotation().angle);
+  const box = page.getCropBox();
+  const base = baseSize(rotate, box);
+  const shape = watermarkShape(plan.text, displaySize(base, extra));
+  if (!shape) return;
+  const start = fromDisplay(base, extra, shape);
+  // Met de klok mee in de basisstand; pdf-lib draait tegen de klok in (y naar boven).
+  const angle = shape.angle - extra;
+  fonts.helveticaBold ??= await doc.embedFont(lib.StandardFonts.HelveticaBold);
+  const [a, b, c, d, e, f] = baseToPdf(rotate, box);
+  page.pushOperators(lib.pushGraphicsState(), lib.concatTransformationMatrix(a, b, c, d, e, f));
+  page.drawText(plan.text, {
+    x: start.x,
+    y: base.height - start.y,
+    size: shape.size,
+    font: fonts.helveticaBold,
+    color: colorOf(lib, plan.color),
+    opacity: plan.opacity,
+    rotate: lib.degrees(-angle),
+  });
   page.pushOperators(lib.popGraphicsState());
 }

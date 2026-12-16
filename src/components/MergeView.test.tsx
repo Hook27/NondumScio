@@ -279,6 +279,7 @@ describe('Samenvoegen', () => {
     expect(vi.mocked(buildPdf).mock.calls[0]![2]).toEqual({
       signal: expect.anything(),
       annotations: [],
+      watermark: null,
       redaction: expect.objectContaining({ dpi: 300, stripMetadata: true, ocr: false }),
       outlines: new Map([
         [1, []],
@@ -298,6 +299,7 @@ describe('Samenvoegen', () => {
     expect(vi.mocked(buildPdf).mock.calls[0]![2]).toEqual({
       signal: expect.anything(),
       annotations: [],
+      watermark: null,
       redaction: expect.objectContaining({ dpi: 300, stripMetadata: true, ocr: false }),
       dropBookmarks: true,
     });
@@ -326,6 +328,7 @@ describe('Samenvoegen', () => {
     expect(vi.mocked(buildPdf).mock.calls[0]![2]).toEqual({
       signal: expect.anything(),
       annotations: [],
+      watermark: null,
       redaction: expect.objectContaining({ dpi: 300, stripMetadata: true, ocr: false }),
       outlines: new Map([
         [1, []],

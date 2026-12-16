@@ -3980,6 +3980,26 @@ rect.handle {
   cursor: crosshair;
 }
 
+/* Het watermerk op de pagina: alleen om te zien (klikken gaan erdoorheen). */
+.annotate-watermark {
+  user-select: none;
+}
+
+/* De voorbeelden bij het watermerk: knoppen naar hun tekst, kleiner dan een gewone knop. */
+.watermark__preset {
+  flex: 0 0 auto;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+/* Het gekozen voorbeeld is gevuld, zoals andere schakelknoppen die aan staan. */
+.watermark__preset[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
 .annotate-shape {
   cursor: move;
   outline: none;

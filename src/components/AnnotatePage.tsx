@@ -21,6 +21,7 @@ import {
   type TextAnnotation,
   type Tool,
 } from '../annotations/model';
+import { textWidth, watermarkShape, type WatermarkPlan } from '../annotations/watermark';
 import { useI18n } from '../i18n/LanguageContext';
 import { format } from '../i18n/format';
 import { HANDLES, HANDLE_SIZE, handlePoint, type Handle } from '../lib/handles';
@@ -109,6 +110,7 @@ export const AnnotatePage = memo(function AnnotatePage({
   annotations,
   candidates = NO_CANDIDATES,
   draft,
+  watermark = null,
   controller,
 }: {
   pdf: PDFDocumentProxy;
@@ -125,6 +127,8 @@ export const AnnotatePage = memo(function AnnotatePage({
   candidates?: Candidate[];
   /** Wat er nu getekend, verplaatst of getypt wordt, nog niet vastgelegd: alleen als het hier hoort. */
   draft: Annotation | null;
+  /** Het watermerk, als het op deze pagina komt: alleen om te zien, niet aan te klikken. */
+  watermark?: WatermarkPlan | null;
   controller: AnnotateController;
 }) {
   const { t } = useI18n();
@@ -538,6 +542,7 @@ export const AnnotatePage = memo(function AnnotatePage({
             />
           );
         })}
+        {watermark && <WatermarkMark plan={watermark} shown={shown} scale={scale} />}
         {selected && selected.id !== controller.editingId && selected.kind !== 'text' && (
           <Handles annotation={selected} toScreen={toScreen} />
         )}
@@ -606,6 +611,48 @@ function resized(
 }
 
 type Attributes = Record<string, unknown>;
+
+/**
+ * Het watermerk zoals het in het bestand komt: dezelfde maat, plek en hoek (zie `watermarkShape`),
+ * en met `textLength` precies even lang als in de PDF. Bovenop de annotaties, zoals bij opslaan,
+ * maar zonder aanwijzer: klikken en slepen gaan erdoorheen naar de pagina.
+ */
+function WatermarkMark({
+  plan,
+  shown,
+  scale,
+}: {
+  plan: WatermarkPlan;
+  shown: Size;
+  scale: number;
+}) {
+  const shape = watermarkShape(plan.text, shown);
+  if (!shape) return null;
+  const x = shape.x * scale;
+  const y = shape.y * scale;
+  const size = shape.size * scale;
+  return (
+    <text
+      class="annotate-watermark"
+      data-watermark={plan.text}
+      aria-hidden="true"
+      pointer-events="none"
+      x={x}
+      y={y}
+      transform={`rotate(${shape.angle} ${x} ${y})`}
+      fill={plan.color}
+      fill-opacity={plan.opacity}
+      font-size={size}
+      font-weight="bold"
+      font-family="Helvetica, Arial, sans-serif"
+      textLength={textWidth(plan.text) * size}
+      lengthAdjust="spacingAndGlyphs"
+      xml:space="preserve"
+    >
+      {plan.text}
+    </text>
+  );
+}
 
 function TextShape({
   annotation,

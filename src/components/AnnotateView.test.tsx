@@ -999,3 +999,150 @@ describe('Bewerken: de volgende zoomstand', () => {
     expect(stepEditZoom(step(200), -1, 149)).toEqual(step(150));
   });
 });
+
+describe('Bewerken: watermerk', () => {
+  const w = nl.edit.watermark;
+  const marks = () => [...document.querySelectorAll<SVGTextElement>('.annotate-watermark')];
+  const markOn = (n: number) => pageNr(n).querySelector<SVGTextElement>('.annotate-watermark');
+  const turnOn = () => fireEvent.click(screen.getByLabelText(w.on));
+  const textField = () => document.querySelector<HTMLInputElement>('#watermark-text')!;
+  const rangeField = () => screen.getByLabelText(w.rangeLabel) as HTMLInputElement;
+  const download = async () => {
+    fireEvent.click(button(nl.pages.save));
+    fireEvent.click(screen.getByRole('button', { name: nl.saveDialog.download }));
+    await waitFor(() => expect(downloadPdf).toHaveBeenCalledTimes(1));
+    return vi.mocked(buildPdf).mock.calls[0]![2]!;
+  };
+
+  it('staat uit; aangezet staat CONCEPT meteen op elke pagina, en gaat mee in de download', async () => {
+    await setup(3);
+    expect(marks()).toHaveLength(0);
+    expect(document.querySelector('#watermark-text')).toBeNull();
+    turnOn();
+    expect(textField().value).toBe('CONCEPT');
+    expect(marks()).toHaveLength(3);
+    expect(markOn(2)!.textContent).toBe('CONCEPT');
+    // Alleen om te zien: niet voor schermlezers en niet aan te klikken.
+    expect(markOn(2)!.getAttribute('aria-hidden')).toBe('true');
+    expect(markOn(2)!.getAttribute('pointer-events')).toBe('none');
+    // Schuin omhoog langs de diagonaal van de pagina (595 × 842): -54,75°.
+    expect(markOn(2)!.getAttribute('transform')).toMatch(/^rotate\(-54\.75\d* /);
+    expect(screen.getByText(/Gewijzigd, nog niet gedownload/)).toBeTruthy();
+
+    const options = await download();
+    expect(options.watermark).toMatchObject({ text: 'CONCEPT', opacity: 0.3 });
+    expect(options.watermark!.keys.size).toBe(3);
+    await screen.findByText('Opgeslagen als rapport (bewerkt).pdf.');
+    expect(screen.queryByText(/Gewijzigd, nog niet gedownload/)).toBeNull();
+  });
+
+  it('een voorbeeld kiezen, eigen tekst, kleur en sterkte: het voorbeeld op de pagina volgt', async () => {
+    await setup(1);
+    turnOn();
+    const preset = button('VERTROUWELIJK');
+    fireEvent.click(preset);
+    expect(textField().value).toBe('VERTROUWELIJK');
+    expect(preset.getAttribute('aria-pressed')).toBe('true');
+    expect(button('CONCEPT').getAttribute('aria-pressed')).toBe('false');
+    expect(markOn(1)!.textContent).toBe('VERTROUWELIJK');
+
+    fireEvent.input(textField(), { target: { value: 'NIET  VERSPREIDEN' } });
+    expect(markOn(1)!.textContent).toBe('NIET VERSPREIDEN');
+    expect(preset.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(screen.getByRole('radio', { name: w.colors.red }));
+    fireEvent.click(screen.getByRole('radio', { name: w.strengths.strong }));
+    expect(markOn(1)!.getAttribute('fill')).toBe('#d92d20');
+    expect(markOn(1)!.getAttribute('fill-opacity')).toBe('0.5');
+  });
+
+  it('alleen sommige pagina’s; een bereik dat niet klopt geeft een melding en geen watermerk', async () => {
+    await setup(3);
+    turnOn();
+    // Het veld staat uit tot je "Alleen" kiest, zoals bij Splitsen.
+    expect(rangeField().disabled).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: w.range }));
+    expect(rangeField().disabled).toBe(false);
+    fireEvent.input(rangeField(), { target: { value: '2-3' } });
+    expect(markOn(1)).toBeNull();
+    expect(markOn(2)).not.toBeNull();
+    expect(markOn(3)).not.toBeNull();
+
+    fireEvent.input(rangeField(), { target: { value: '2, 9' } });
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('Pagina 9 bestaat niet');
+    expect(alert.textContent).toContain(w.notApplied);
+    expect(rangeField().getAttribute('aria-invalid')).toBe('true');
+    expect(marks()).toHaveLength(0);
+    expect((await download()).watermark).toBeNull();
+  });
+
+  it('weer Alle gekozen: het bereik telt niet meer', async () => {
+    await setup(2);
+    turnOn();
+    fireEvent.click(screen.getByRole('radio', { name: w.range }));
+    fireEvent.input(rangeField(), { target: { value: 'onzin' } });
+    expect(marks()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('radio', { name: w.all }));
+    expect(rangeField().disabled).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(marks()).toHaveLength(2);
+  });
+
+  it('zonder tekst: een melding en geen watermerk', async () => {
+    await setup(1);
+    turnOn();
+    fireEvent.input(textField(), { target: { value: '   ' } });
+    expect(screen.getByRole('alert').textContent).toContain(w.noText);
+    expect(textField().getAttribute('aria-invalid')).toBe('true');
+    expect(marks()).toHaveLength(0);
+  });
+
+  it('meldt tekens die niet getekend kunnen worden', async () => {
+    await setup(1);
+    turnOn();
+    fireEvent.input(textField(), { target: { value: 'KOPIE 中' } });
+    expect(screen.getByText(format(nl.edit.unsupported, { chars: '中' }))).toBeTruthy();
+    expect(markOn(1)!.textContent).toBe('KOPIE ?');
+  });
+
+  it('uitzetten haalt het weg; dan is er ook niets gewijzigd', async () => {
+    await setup(1);
+    turnOn();
+    expect(screen.getByText(/Gewijzigd, nog niet gedownload/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(w.on));
+    expect(marks()).toHaveLength(0);
+    expect(screen.queryByText(/Gewijzigd, nog niet gedownload/)).toBeNull();
+  });
+
+  it('staat ook bij Redigeren op de pagina’s (het gaat mee), maar wordt alleen bij Bewerken ingesteld', async () => {
+    const { switchTo } = await setup(2);
+    turnOn();
+    await switchTo('redact');
+    expect(marks()).toHaveLength(2);
+    expect(screen.queryByLabelText(w.on)).toBeNull();
+  });
+
+  it('gaat mee als je bij Pagina’s downloadt', async () => {
+    const { showPages } = await setup(2);
+    turnOn();
+    await showPages();
+    fireEvent.click(button(nl.pages.save));
+    fireEvent.click(screen.getByRole('button', { name: nl.saveDialog.download }));
+    await waitFor(() => expect(downloadPdf).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(buildPdf).mock.calls[0]![2]!.watermark).toMatchObject({ text: 'CONCEPT' });
+  });
+
+  it('een nieuw document begint zonder watermerk', async () => {
+    await setup(1);
+    turnOn();
+    fireEvent.click(screen.getByRole('button', { name: nl.document.close }));
+    fireEvent.click(screen.getByRole('button', { name: nl.closeDialog.confirm }));
+    fireEvent.change(document.querySelector('input[type="file"]')!, {
+      target: { files: [new File([`%PDF-1.7 2\n`], 'nieuw.pdf')] },
+    });
+    await screen.findByRole('list', { name: nl.edit.pages });
+    expect(marks()).toHaveLength(0);
+    expect((screen.getByLabelText(w.on) as HTMLInputElement).checked).toBe(false);
+  });
+});

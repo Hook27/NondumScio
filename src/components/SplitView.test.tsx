@@ -214,6 +214,8 @@ describe('Splitsen', () => {
     const [zip, fileName, type] = vi.mocked(downloadFile).mock.calls[0]!;
     expect(fileName).toBe('rapport (gesplitst).zip');
     expect(type).toBe('application/zip');
+    // Geen watermerk ingesteld (bij Bewerken): dan gaat er ook geen mee.
+    expect(vi.mocked(buildParts).mock.calls[0]![8]).toBeNull();
     const files = unzipSync(new Uint8Array(await (zip as Blob).arrayBuffer()));
     expect(Object.keys(files)).toEqual([
       'rapport (pagina 1).pdf',
