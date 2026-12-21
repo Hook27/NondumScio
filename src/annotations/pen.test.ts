@@ -1,0 +1,330 @@
+import { describe, expect, it } from 'vitest';
+import type { Point } from './geometry';
+import { keptOnPage, moved, tooSmall, type PenAnnotation } from './model';
+import { clampPoint, penBounds, penCurve, penPath, simplify, type CurveSegment } from './pen';
+
+const pen = (points: Point[]): PenAnnotation => ({
+  id: 1,
+  page: 0,
+  kind: 'pen',
+  points,
+  color: '#d92d20',
+  strokeWidth: 2,
+});
+
+/** Een punt op een kubische bocht, van `from` via de stuurpunten naar het eindpunt. */
+function at(from: Point, { c1, c2, to }: CurveSegment, t: number): Point {
+  const s = 1 - t;
+  const mix = (a: number, b: number, c: number, d: number) =>
+    s * s * s * a + 3 * s * s * t * b + 3 * s * t * t * c + t * t * t * d;
+  return { x: mix(from.x, c1.x, c2.x, to.x), y: mix(from.y, c1.y, c2.y, to.y) };
+}
+
+describe('de vloeiende lijn van de pen', () => {
+  it('loopt van het eerste naar het laatste punt, via de middens van de lijnstukken', () => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 10, y: 20 },
+      { x: 30, y: 20 },
+      { x: 40, y: 0 },
+    ];
+    const { start, segments } = penCurve(points);
+    expect(start).toEqual({ x: 0, y: 0 });
+    expect(segments.map((segment) => segment.to)).toEqual([
+      { x: 20, y: 20 },
+      { x: 35, y: 10 },
+      { x: 40, y: 0 },
+    ]);
+  });
+
+  it('is in elk stuk precies de kwadratische bocht met het punt als stuurpunt', () => {
+    // Van (0,0) met stuurpunt (60,90) naar het midden (75,60) van (60,90)–(90,30).
+    const points = [
+      { x: 0, y: 0 },
+      { x: 60, y: 90 },
+      { x: 90, y: 30 },
+    ];
+    const { start, segments } = penCurve(points);
+    const q = points[1]!;
+    const end = { x: 75, y: 60 };
+    for (const t of [0.25, 0.5, 0.8]) {
+      const s = 1 - t;
+      const expected = {
+        x: s * s * start.x + 2 * s * t * q.x + t * t * end.x,
+        y: s * s * start.y + 2 * s * t * q.y + t * t * end.y,
+      };
+      const point = at(start, segments[0]!, t);
+      expect(point.x).toBeCloseTo(expected.x, 9);
+      expect(point.y).toBeCloseTo(expected.y, 9);
+    }
+  });
+
+  it('heeft geen knik op de overgangen tussen de stukken', () => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 10, y: 30 },
+      { x: 40, y: 35 },
+      { x: 60, y: 5 },
+      { x: 90, y: 20 },
+    ];
+    const { segments } = penCurve(points);
+    for (let i = 0; i < segments.length - 2; i++) {
+      // De richting aan het eind van het ene stuk is die aan het begin van het volgende.
+      const { c2, to } = segments[i]!;
+      const { c1 } = segments[i + 1]!;
+      const cross = (to.x - c2.x) * (c1.y - to.y) - (to.y - c2.y) * (c1.x - to.x);
+      expect(cross).toBeCloseTo(0, 9);
+      expect((to.x - c2.x) * (c1.x - to.x) + (to.y - c2.y) * (c1.y - to.y)).toBeGreaterThan(0);
+    }
+  });
+
+  it('is bij twee punten een rechte lijn, en bij één punt een stip', () => {
+    const line = penCurve([
+      { x: 1, y: 2 },
+      { x: 9, y: 4 },
+    ]);
+    expect(line.segments).toEqual([{ c1: { x: 1, y: 2 }, c2: { x: 9, y: 4 }, to: { x: 9, y: 4 } }]);
+    const dot = penCurve([{ x: 5, y: 5 }]);
+    expect(dot.segments).toEqual([{ c1: { x: 5, y: 5 }, c2: { x: 5, y: 5 }, to: { x: 5, y: 5 } }]);
+  });
+
+  it('schrijft de lijn als SVG-pad, omgerekend en op twee decimalen', () => {
+    const path = penPath(
+      [
+        { x: 0, y: 0 },
+        { x: 1, y: 1 },
+        { x: 2, y: 0 },
+      ],
+      ({ x, y }) => ({ x: x * 2 + 10, y: y / 3 }),
+    );
+    // Omgerekend: (10,0), (12,⅓), (14,0). Eerst de bocht naar het midden (13,⅙), dan recht door.
+    expect(path).toBe('M10 0C11.33 0.22 12.33 0.28 13 0.17C13 0.17 14 0 14 0');
+  });
+});
+
+describe('een streep vereenvoudigen', () => {
+  it('laat punten weg die (bijna) op de lijn liggen, en houdt begin en eind', () => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 10, y: 0.1 },
+      { x: 20, y: -0.2 },
+      { x: 30, y: 0 },
+    ];
+    expect(simplify(points)).toEqual([
+      { x: 0, y: 0 },
+      { x: 30, y: 0 },
+    ]);
+  });
+
+  it('houdt de knikken, en de punten direct ernaast', () => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 3, y: 0.1 },
+      { x: 6, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10, y: 4 },
+      { x: 10.1, y: 8 },
+      { x: 10.1, y: 12 },
+      { x: 10, y: 16 },
+      { x: 10, y: 20 },
+    ];
+    // De knik is (10, 0); (3, 0.1), (10.1, 8) en (10.1, 12) liggen bijna op een recht stuk.
+    expect(simplify(points)).toEqual([
+      { x: 0, y: 0 },
+      { x: 6, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10, y: 4 },
+      { x: 10, y: 20 },
+    ]);
+  });
+
+  it('vindt elke knik van een zigzag, ook na de eerste', () => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 10, y: 10 },
+      { x: 20, y: 0 },
+      { x: 30, y: 10 },
+      { x: 40, y: 0 },
+      { x: 50, y: 10 },
+    ];
+    expect(simplify(points)).toEqual(points);
+  });
+
+  it('meet tot het lijnstuk, niet tot de hele lijn erdoor', () => {
+    // Het middelste punt ligt op het verlengde van begin–eind, maar ver voorbij het eind.
+    const points = [
+      { x: 0, y: 0 },
+      { x: 50, y: 0 },
+      { x: 10, y: 0 },
+    ];
+    expect(simplify(points)).toEqual(points);
+  });
+
+  it('gebruikt een grens van een tiende millimeter', () => {
+    const just = (y: number) => [
+      { x: 0, y: 0 },
+      { x: 10, y },
+      { x: 20, y: 0 },
+    ];
+    expect(simplify(just(0.29))).toHaveLength(2);
+    // Precies op de grens valt hij nog weg.
+    expect(simplify(just(0.3))).toHaveLength(2);
+    expect(simplify(just(0.31))).toHaveLength(3);
+  });
+
+  /** Plekken op de vloeiende lijn, dicht op elkaar. */
+  function sample(points: Point[]): Point[] {
+    const { start, segments } = penCurve(points);
+    const result = [start];
+    let from = start;
+    for (const segment of segments) {
+      for (let t = 0.05; t <= 1.0001; t += 0.05) result.push(at(from, segment, t));
+      from = segment.to;
+    }
+    return result;
+  }
+  /** Hoe ver de ene lijn op zijn verst van de andere ligt (beide als dichte rij plekken). */
+  function farthest(a: Point[], b: Point[]): number {
+    const near = (p: Point) => {
+      let best = Infinity;
+      for (let i = 0; i < b.length - 1; i++) {
+        const u = b[i]!;
+        const v = b[i + 1]!;
+        const dx = v.x - u.x;
+        const dy = v.y - u.y;
+        const length = dx * dx + dy * dy;
+        const t =
+          length === 0
+            ? 0
+            : Math.max(0, Math.min(1, ((p.x - u.x) * dx + (p.y - u.y) * dy) / length));
+        best = Math.min(best, Math.hypot(p.x - u.x - t * dx, p.y - u.y - t * dy));
+      }
+      return best;
+    };
+    return Math.max(...a.map(near));
+  }
+  /** Een streep zoals een hand hem tekent: een punt per 2 punten langs de hoekpunten. */
+  function drawn(corners: Point[]): Point[] {
+    const result = [corners[0]!];
+    for (let i = 1; i < corners.length; i++) {
+      const a = corners[i - 1]!;
+      const b = corners[i]!;
+      const steps = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / 2));
+      for (let k = 1; k <= steps; k++) {
+        result.push({ x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps });
+      }
+    }
+    return result;
+  }
+
+  it('na het loslaten ligt de lijn (bijna) waar je hem tekende, ook bij een scherpe hoek', () => {
+    const shapes = {
+      hoek: drawn([
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+      ]),
+      vinkje: drawn([
+        { x: 0, y: 50 },
+        { x: 30, y: 80 },
+        { x: 100, y: 0 },
+      ]),
+      handschrift: Array.from({ length: 300 }, (_, i) => ({
+        x: i * 1.5 + 8 * Math.sin(i / 4),
+        y: 20 * Math.sin(i / 9) + 6 * Math.cos(i / 2.5),
+      })),
+    };
+    for (const [name, points] of Object.entries(shapes)) {
+      const before = sample(points);
+      const fewer = simplify(points);
+      expect(fewer.length, name).toBeLessThan(points.length);
+      const after = sample(fewer);
+      // Een halve punt: minder dan twee tiende millimeter, niet te zien.
+      expect(farthest(after, before), name).toBeLessThan(0.5);
+      expect(farthest(before, after), name).toBeLessThan(0.5);
+    }
+  });
+
+  it('kan een heel lange streep aan', () => {
+    const points = Array.from({ length: 50_000 }, (_, i) => ({ x: i, y: Math.sin(i / 50) * 40 }));
+    const fewer = simplify(points);
+    expect(fewer.length).toBeLessThan(points.length / 3);
+    expect(fewer[0]).toEqual(points[0]);
+    expect(fewer.at(-1)).toEqual(points.at(-1));
+  });
+});
+
+describe('een streep als annotatie', () => {
+  const page = { width: 600, height: 800 };
+
+  it('kent zijn omvang', () => {
+    expect(
+      penBounds([
+        { x: 30, y: 50 },
+        { x: 10, y: 80 },
+        { x: 20, y: 60 },
+      ]),
+    ).toEqual({ x: 10, y: 50, width: 20, height: 30 });
+    expect(penBounds([])).toEqual({ x: 0, y: 0, width: 0, height: 0 });
+  });
+
+  it('houdt een punt binnen de pagina', () => {
+    expect(clampPoint({ x: -5, y: 900 }, page)).toEqual({ x: 0, y: 800 });
+    expect(clampPoint({ x: 700, y: -1 }, page)).toEqual({ x: 600, y: 0 });
+    expect(clampPoint({ x: 12, y: 34 }, page)).toEqual({ x: 12, y: 34 });
+  });
+
+  it('verschuift met alle punten tegelijk', () => {
+    expect(
+      moved(
+        pen([
+          { x: 1, y: 2 },
+          { x: 3, y: 4 },
+        ]),
+        10,
+        -1,
+      ),
+    ).toMatchObject({
+      points: [
+        { x: 11, y: 1 },
+        { x: 13, y: 3 },
+      ],
+    });
+  });
+
+  it('is te klein als hij nauwelijks van zijn plek kwam (een klik)', () => {
+    expect(tooSmall(pen([{ x: 5, y: 5 }]))).toBe(true);
+    expect(
+      tooSmall(
+        pen([
+          { x: 5, y: 5 },
+          { x: 7, y: 8 },
+        ]),
+      ),
+    ).toBe(true);
+    // Een korte schuine streep: in geen van beide richtingen 4 punten, samen wel.
+    expect(
+      tooSmall(
+        pen([
+          { x: 5, y: 5 },
+          { x: 8, y: 8 },
+        ]),
+      ),
+    ).toBe(false);
+  });
+
+  it('blijft bij verschuiven binnen de pagina, en houdt zijn vorm', () => {
+    const shape = pen([
+      { x: 590, y: 10 },
+      { x: 620, y: -10 },
+      { x: 640, y: 20 },
+    ]);
+    expect(keptOnPage(shape, page)).toMatchObject({
+      points: [
+        { x: 550, y: 20 },
+        { x: 580, y: 0 },
+        { x: 600, y: 30 },
+      ],
+    });
+  });
+});

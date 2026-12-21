@@ -300,6 +300,7 @@ export const nl = {
     highlight: 'Markeren',
     rect: 'Rechthoek',
     line: 'Lijn',
+    pen: 'Pen',
     options: 'Opties',
     color: 'Kleur',
     colors: {
@@ -321,14 +322,15 @@ export const nl = {
     highlightOf: 'Markering',
     rectOf: 'Rechthoek',
     lineOf: 'Lijn',
-    pageHelp: 'Met een gereedschap gekozen plaatst Enter hier een annotatie.',
+    penOf: 'Pentekening',
+    pageHelp: 'Met een gereedschap gekozen (behalve Pen) plaatst Enter hier een annotatie.',
     count: '{n} annotaties',
     countOne: '1 annotatie',
     none: 'Nog geen annotaties',
     unsupported: 'Deze tekens kunnen niet worden getekend en worden een vraagteken: {chars}',
-    hint: 'Kies een gereedschap en klik of sleep op de pagina: Tekst plaatst een tekstvak (klik, typ, en klik ernaast om af te sluiten), Markeren, Rechthoek en Lijn teken je door te slepen. Met Selecteren pak je een annotatie op om hem te verplaatsen, of een hoekpunt om de grootte te wijzigen; Delete verwijdert hem en met de pijltjestoetsen schuif je (met Shift in grotere stappen). Dubbelklik op tekst om hem aan te passen. Kleur, lettergrootte en dikte pas je rechts van de gereedschappen aan. Annotaties worden bij het downloaden in de pagina zelf getekend; het origineel blijft zoals het is. Ze horen bij hun pagina: draai of verplaats je die bij Pagina’s, dan gaan ze mee.',
+    hint: 'Kies een gereedschap en klik of sleep op de pagina: Tekst plaatst een tekstvak (klik, typ, en klik ernaast om af te sluiten), Markeren, Rechthoek en Lijn teken je door te slepen, en met Pen teken je uit de vrije hand. Met Selecteren pak je een annotatie op om hem te verplaatsen, of een hoekpunt om de grootte te wijzigen; Delete verwijdert hem en met de pijltjestoetsen schuif je (met Shift in grotere stappen). Dubbelklik op tekst om hem aan te passen. Kleur, lettergrootte en dikte pas je rechts van de gereedschappen aan. Annotaties worden bij het downloaden in de pagina zelf getekend; het origineel blijft zoals het is. Ze horen bij hun pagina: draai of verplaats je die bij Pagina’s, dan gaan ze mee.',
     shortcuts:
-      'Sneltoetsen: V selecteren, T tekst, H markeren, R rechthoek, L lijn, Escape terug naar selecteren, + − zoomen, 0 = passend.',
+      'Sneltoetsen: V selecteren, T tekst, H markeren, R rechthoek, L lijn, P pen, Escape terug naar selecteren, + − zoomen, 0 = passend.',
     suffix: 'bewerkt',
     watermark: {
       title: 'Watermerk',

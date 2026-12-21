@@ -6,7 +6,9 @@ import {
   LINE_HEIGHT,
   drawableText,
   type Annotation,
+  type PenAnnotation,
 } from '../annotations/model';
+import { penCurve } from '../annotations/pen';
 import { watermarkShape, type WatermarkPlan } from '../annotations/watermark';
 import { normalizeRotation, type Rotation } from '../pages/plan';
 
@@ -70,6 +72,8 @@ export async function drawAnnotations(
           color,
         });
       });
+    } else if (item.kind === 'pen') {
+      drawPen(lib, page, item, up);
     } else if (item.kind === 'line') {
       page.drawLine({
         start: { x: item.x1, y: up(item.y1) },
@@ -100,6 +104,28 @@ export async function drawAnnotations(
     }
   }
   page.pushOperators(lib.popGraphicsState());
+}
+
+/**
+ * Een streep uit de vrije hand: precies dezelfde bochten als op het scherm (zie `penCurve`), met
+ * ronde hoeken en uiteinden. Rechtstreeks als PDF-opdrachten, omdat pdf-lib bij een getekende lijn
+ * de hoeken niet rond kan maken.
+ */
+function drawPen(lib: PdfLib, page: PDFPage, item: PenAnnotation, up: (y: number) => number) {
+  const { start, segments } = penCurve(item.points);
+  page.pushOperators(
+    lib.pushGraphicsState(),
+    lib.setStrokingColor(colorOf(lib, item.color)),
+    lib.setLineWidth(item.strokeWidth),
+    lib.setLineCap(lib.LineCapStyle.Round),
+    lib.setLineJoin(lib.LineJoinStyle.Round),
+    lib.moveTo(start.x, up(start.y)),
+    ...segments.map(({ c1, c2, to }) =>
+      lib.appendBezierCurve(c1.x, up(c1.y), c2.x, up(c2.y), to.x, up(to.y)),
+    ),
+    lib.stroke(),
+    lib.popGraphicsState(),
+  );
 }
 
 /**

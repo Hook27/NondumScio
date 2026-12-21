@@ -94,6 +94,7 @@ const TOOLS = [
   { id: 'highlight', icon: 'highlighter', key: 'h' },
   { id: 'rect', icon: 'rectangle', key: 'r' },
   { id: 'line', icon: 'lineTool', key: 'l' },
+  { id: 'pen', icon: 'penTool', key: 'p' },
 ] as const;
 
 /** Bij Redigeren: alleen selecteren en redactievakken zetten. */
@@ -255,6 +256,9 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
           size: textSize,
           color: colors.text,
         };
+      }
+      if (kind === 'pen') {
+        return { id, page, kind, points: [from], color: colors.pen, strokeWidth };
       }
       if (kind === 'line') {
         return {
@@ -429,7 +433,7 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
   const currentColor = selected?.color ?? (subject ? colors[subject] : null);
   const currentTextSize = selected?.kind === 'text' ? selected.size : textSize;
   const currentStroke =
-    selected && (selected.kind === 'rect' || selected.kind === 'line')
+    selected && (selected.kind === 'rect' || selected.kind === 'line' || selected.kind === 'pen')
       ? selected.strokeWidth
       : strokeWidth;
 
@@ -731,7 +735,7 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
                       </select>
                     </div>
                   )}
-                  {(subject === 'rect' || subject === 'line') && (
+                  {(subject === 'rect' || subject === 'line' || subject === 'pen') && (
                     <div class="convert__field">
                       <label for="annotate-stroke" class="convert__label">
                         {t.edit.strokeWidth}
