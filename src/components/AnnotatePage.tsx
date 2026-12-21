@@ -22,11 +22,18 @@ import {
   type TextAnnotation,
   type Tool,
 } from '../annotations/model';
-import { clampPoint, penBounds, penPath, simplify } from '../annotations/pen';
+import {
+  clampPoint,
+  penBounds,
+  penHandles,
+  penPath,
+  resizeStroke,
+  simplify,
+} from '../annotations/pen';
 import { textWidth, watermarkShape, type WatermarkPlan } from '../annotations/watermark';
 import { useI18n } from '../i18n/LanguageContext';
 import { format } from '../i18n/format';
-import { HANDLES, HANDLE_SIZE, handlePoint, type Handle } from '../lib/handles';
+import { HANDLES, HANDLE_SIZE, handlePoint, type Edges, type Handle } from '../lib/handles';
 import { watchInView } from '../lib/inView';
 import { memo } from '../lib/memo';
 import type { PageItem } from '../pages/plan';
@@ -343,7 +350,7 @@ export const AnnotatePage = memo(function AnnotatePage({
       }
     } else if (current.mode === 'resize') {
       current.moved = true;
-      controller.setDraft(resized(original, current.handle!, at, base, extra));
+      controller.setDraft(resized(original, current.handle!, current.start, at, base, extra));
     }
   };
 
@@ -579,10 +586,15 @@ export const AnnotatePage = memo(function AnnotatePage({
           );
         })}
         {watermark && <WatermarkMark plan={watermark} shown={shown} scale={scale} />}
-        {selected &&
-          selected.id !== controller.editingId &&
-          selected.kind !== 'text' &&
-          selected.kind !== 'pen' && <Handles annotation={selected} toScreen={toScreen} />}
+        {selected && selected.id !== controller.editingId && selected.kind !== 'text' && (
+          <Handles
+            annotation={selected}
+            toScreen={toScreen}
+            scale={scale}
+            base={base}
+            extra={extra}
+          />
+        )}
       </svg>
       {draft?.kind === 'text' && draft.id === controller.editingId && (
         <TextEditor
@@ -622,16 +634,28 @@ function reshaped(annotation: Annotation, from: Point, to: Point): Annotation {
 }
 
 /**
- * Een annotatie waarvan één greepje naar `to` is gesleept: bij een lijn een uiteinde (p1, p2), bij
- * een vak een hoek of zijde zoals op het scherm (zie `resizeBox`); de rest blijft staan.
+ * Een annotatie waarvan één greepje van `from` naar `to` is gesleept: bij een lijn een uiteinde
+ * (p1, p2), bij een vak een hoek of zijde zoals op het scherm (zie `resizeBox`); de rest blijft
+ * staan. Bij een streep van de pen schuiven alle punten naar verhouding mee (zie `resizeStroke`);
+ * daar telt hoe ver je sleept, want de greepjes staan op het kader, niet op de streep zelf.
  */
 function resized(
   annotation: Annotation,
   handle: string,
+  from: Point,
   to: Point,
   base: Size,
   extra: PageItem['rotation'],
 ): Annotation {
+  if (annotation.kind === 'pen') {
+    const a = toDisplay(base, extra, from);
+    const b = toDisplay(base, extra, to);
+    const delta = { x: b.x - a.x, y: b.y - a.y };
+    return {
+      ...annotation,
+      points: resizeStroke(annotation.points, handle as Handle, delta, base, extra),
+    };
+  }
   if (annotation.kind === 'line') {
     return handle === 'p1'
       ? { ...annotation, x1: to.x, y1: to.y }
@@ -862,9 +886,34 @@ function LineShape({
 }
 
 /**
+ * Het stippelkader om een streep op het scherm (in beeldpunten): de omvang van de streep, met de
+ * halve dikte en wat ruimte erbij. De greepjes staan op dit kader.
+ */
+function penFrame(
+  annotation: PenAnnotation,
+  toScreen: (point: Point) => Point,
+  scale: number,
+): Edges {
+  const bounds = penBounds(annotation.points);
+  const corners = [
+    toScreen({ x: bounds.x, y: bounds.y }),
+    toScreen({ x: bounds.x + bounds.width, y: bounds.y + bounds.height }),
+  ];
+  const xs = corners.map((corner) => corner.x);
+  const ys = corners.map((corner) => corner.y);
+  const pad = 3 + (annotation.strokeWidth * scale) / 2;
+  return {
+    x0: Math.min(...xs) - pad,
+    y0: Math.min(...ys) - pad,
+    x1: Math.max(...xs) + pad,
+    y1: Math.max(...ys) + pad,
+  };
+}
+
+/**
  * Een streep uit de vrije hand: dezelfde vloeiende lijn als in de PDF (zie `penCurve`). Een
  * bredere, onzichtbare lijn eronder maakt hem makkelijker aan te wijzen. Geselecteerd staat er een
- * stippelkader omheen, zonder greepjes: de vorm van een streep pas je niet aan.
+ * stippelkader omheen, met de greepjes erop (zie `Handles`).
  */
 function PenShape({
   annotation,
@@ -883,21 +932,14 @@ function PenShape({
   const width = annotation.strokeWidth * scale;
   let frame = null;
   if (selected) {
-    const bounds = penBounds(annotation.points);
-    const corners = [
-      toScreen({ x: bounds.x, y: bounds.y }),
-      toScreen({ x: bounds.x + bounds.width, y: bounds.y + bounds.height }),
-    ];
-    const xs = corners.map((corner) => corner.x);
-    const ys = corners.map((corner) => corner.y);
-    const pad = 3 + width / 2;
+    const { x0, y0, x1, y1 } = penFrame(annotation, toScreen, scale);
     frame = (
       <rect
         class="annotate-shape__outline"
-        x={Math.min(...xs) - pad}
-        y={Math.min(...ys) - pad}
-        width={Math.max(...xs) - Math.min(...xs) + 2 * pad}
-        height={Math.max(...ys) - Math.min(...ys) + 2 * pad}
+        x={x0}
+        y={y0}
+        width={x1 - x0}
+        height={y1 - y0}
         pointer-events="none"
       />
     );
@@ -931,19 +973,33 @@ function PenShape({
 }
 
 /**
- * De greepjes om een vak of lijn aan te passen: bij een vak dezelfde acht als bij de leesvakken
- * van Platte tekst (hoeken en zijden, genoemd naar hoe je het vak op het scherm ziet), bij een
- * lijn de twee uiteinden.
+ * De greepjes om een vak, lijn of streep aan te passen: bij een vak dezelfde acht als bij de
+ * leesvakken van Platte tekst (hoeken en zijden, genoemd naar hoe je het vak op het scherm ziet),
+ * bij een lijn de twee uiteinden, bij een streep van de pen de acht op zijn kader (zonder de
+ * zijgreepjes in een richting waarin hij recht is, zie `penHandles`).
  */
 function Handles({
   annotation,
   toScreen,
+  scale,
+  base,
+  extra,
 }: {
-  annotation: BoxAnnotation | LineAnnotation;
+  annotation: BoxAnnotation | LineAnnotation | PenAnnotation;
   toScreen: (point: Point) => Point;
+  scale: number;
+  base: Size;
+  extra: PageItem['rotation'];
 }) {
   let points: [name: string, point: Point, cursor: string][];
-  if (annotation.kind === 'line') {
+  if (annotation.kind === 'pen') {
+    const edges = penFrame(annotation, toScreen, scale);
+    points = penHandles(annotation.points, base, extra).map((handle) => [
+      handle,
+      handlePoint(edges, handle),
+      handle,
+    ]);
+  } else if (annotation.kind === 'line') {
     points = [
       ['p1', toScreen({ x: annotation.x1, y: annotation.y1 }), 'end'],
       ['p2', toScreen({ x: annotation.x2, y: annotation.y2 }), 'end'],

@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { Point } from './geometry';
 import { keptOnPage, moved, tooSmall, type PenAnnotation } from './model';
-import { clampPoint, penBounds, penCurve, penPath, simplify, type CurveSegment } from './pen';
+import {
+  clampPoint,
+  penBounds,
+  penCurve,
+  penHandles,
+  penPath,
+  resizeStroke,
+  simplify,
+  type CurveSegment,
+} from './pen';
 
 const pen = (points: Point[]): PenAnnotation => ({
   id: 1,
@@ -326,5 +335,109 @@ describe('een streep als annotatie', () => {
         { x: 600, y: 30 },
       ],
     });
+  });
+});
+
+describe('een streep vergroten met de greepjes', () => {
+  const base = { width: 600, height: 800 };
+  /** Een streep van (100, 100) tot (200, 180): 100 breed en 80 hoog. */
+  const stroke = [
+    { x: 100, y: 100 },
+    { x: 150, y: 180 },
+    { x: 200, y: 120 },
+  ];
+  const round = (points: Point[]) =>
+    points.map(({ x, y }) => ({ x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 }));
+
+  it('een zijgreepje rekt in één richting; de overkant blijft staan', () => {
+    // Rechts 50 verder: 150 breed, links blijft op 100.
+    expect(round(resizeStroke(stroke, 'e', { x: 50, y: 30 }, base, 0))).toEqual([
+      { x: 100, y: 100 },
+      { x: 175, y: 180 },
+      { x: 250, y: 120 },
+    ]);
+    // Boven 40 hoger: 120 hoog, onder blijft op 180.
+    expect(round(resizeStroke(stroke, 'n', { x: 20, y: -40 }, base, 0))).toEqual([
+      { x: 100, y: 60 },
+      { x: 150, y: 180 },
+      { x: 200, y: 90 },
+    ]);
+    // Links 20 naar rechts: 80 breed, rechts blijft op 200.
+    expect(round(resizeStroke(stroke, 'w', { x: 20, y: 0 }, base, 0))).toEqual([
+      { x: 120, y: 100 },
+      { x: 160, y: 180 },
+      { x: 200, y: 120 },
+    ]);
+  });
+
+  it('een hoekgreepje houdt de verhouding: de richting die het meest verandert, telt', () => {
+    // Breedte ×1,5 (50 op 100), hoogte ×1,125 (10 op 80): alles ×1,5 vanaf linksboven.
+    const bigger = penBounds(resizeStroke(stroke, 'se', { x: 50, y: 10 }, base, 0));
+    expect(bigger).toEqual({ x: 100, y: 100, width: 150, height: 120 });
+    // Kleiner: hoogte ×0,5 (−40 op 80) verandert meer dan breedte ×0,9: alles ×0,5.
+    const smaller = penBounds(resizeStroke(stroke, 'se', { x: -10, y: -40 }, base, 0));
+    expect(smaller).toEqual({ x: 100, y: 100, width: 50, height: 40 });
+    // Linksboven: de hoek rechtsonder blijft staan.
+    const nw = penBounds(resizeStroke(stroke, 'nw', { x: -100, y: 0 }, base, 0));
+    expect(nw).toEqual({ x: 0, y: 20, width: 200, height: 160 });
+  });
+
+  it('voorbij de overkant gesleept, spiegelt de streep in die richting', () => {
+    // Rechts 300 naar links: van 100 breed naar −200, gespiegeld om de linkerkant (x = 100).
+    const mirrored = resizeStroke(stroke, 'e', { x: -300, y: 0 }, base, 0);
+    expect(round(mirrored)).toEqual([
+      { x: 100, y: 100 },
+      { x: 0, y: 180 },
+      { x: -100, y: 120 },
+    ]);
+    // Een hoek: alleen de richting die voorbij ging, spiegelt; de maat is die van de verandering.
+    const corner = resizeStroke(stroke, 'se', { x: -150, y: 0 }, base, 0);
+    expect(round(corner)).toEqual([
+      { x: 100, y: 100 },
+      { x: 75, y: 140 },
+      { x: 50, y: 110 },
+    ]);
+  });
+
+  it('op een gedraaide pagina volgt het greepje wat je ziet', () => {
+    // Een kwartslag rechtsom: (x, y) staat op het scherm op (800 − y, x). Het greepje rechts (e)
+    // schuift op het scherm naar rechts; in de basisstand is dat de bovenkant (kleinere y).
+    const shown = (points: Point[]) =>
+      penBounds(points.map(({ x, y }) => ({ x: base.height - y, y: x })));
+    const before = shown(stroke);
+    const after = shown(resizeStroke(stroke, 'e', { x: 40, y: 0 }, base, 90));
+    expect(after.x).toBeCloseTo(before.x, 9);
+    expect(after.width).toBeCloseTo(before.width + 40, 9);
+    expect(after.height).toBeCloseTo(before.height, 9);
+    expect(penBounds(resizeStroke(stroke, 'e', { x: 40, y: 0 }, base, 90))).toMatchObject({
+      x: 100,
+      y: 60,
+      width: 100,
+      height: 120,
+    });
+  });
+
+  it('een rechte streep heeft geen zijgreepjes in de richting waarin hij recht is', () => {
+    const flat = [
+      { x: 100, y: 200 },
+      { x: 160, y: 201 },
+      { x: 300, y: 199.5 },
+    ];
+    expect(penHandles(stroke, base, 0)).toEqual(['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']);
+    expect(penHandles(flat, base, 0)).toEqual(['nw', 'ne', 'e', 'se', 'sw', 'w']);
+    // Gedraaid staat dezelfde streep rechtop: dan vallen links en rechts weg.
+    expect(penHandles(flat, base, 90)).toEqual(['nw', 'n', 'ne', 'se', 's', 'sw']);
+  });
+
+  it('een hoekgreepje van een rechte streep volgt alleen de lengte', () => {
+    const flat = [
+      { x: 100, y: 200 },
+      { x: 200, y: 202 },
+    ];
+    // Ook al gaat de muis 60 omlaag: alleen de lengte telt (×1,5), het hoogteverschil groeit mee.
+    expect(round(resizeStroke(flat, 'se', { x: 50, y: 60 }, base, 0))).toEqual([
+      { x: 100, y: 200 },
+      { x: 250, y: 203 },
+    ]);
   });
 });

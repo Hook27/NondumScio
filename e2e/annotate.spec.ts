@@ -694,6 +694,59 @@ test.describe('annotaties: vrije pen', () => {
     await expect(annotations(page)).toHaveCount(1);
   });
 
+  test('een streep vergroot je met de greepjes: de hoeken houden de verhouding, de zijkanten rekken', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Precies slepen op de pagina: desktop');
+    await openEdit(page);
+    await chooseTool(page, nl.edit.pen);
+    await scribble(page, [
+      [100, 150],
+      [160, 220],
+      [220, 140],
+      [300, 230],
+    ]);
+    await expect(page.locator('[data-handle]')).toHaveCount(8);
+    const stroke = annotations(page).first().locator('path').nth(1);
+    // Het kader om de punten: de linkerbovenhoek blijft staan bij het greepje rechtsonder. (De lijn
+    // zelf raakt het hoogste punt niet altijd, dus zijn bovenkant schuift een fractie mee.)
+    const frame = annotations(page).first().locator('.annotate-shape__outline');
+    const before = (await stroke.boundingBox())!;
+    const frameBefore = (await frame.boundingBox())!;
+    /** Een greepje met de muis over (dx, dy) beeldpunten verslepen. */
+    const pull = async (name: string, dx: number, dy: number) => {
+      const grip = (await page.locator(`[data-handle="${name}"]`).boundingBox())!;
+      const from = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 };
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + dx, from.y + dy, { steps: 6 });
+      await page.mouse.up();
+    };
+
+    // Rechtsonder: vooral naar rechts, toch groeit de hoogte even hard mee.
+    await pull('se', 80, 10);
+    const corner = (await stroke.boundingBox())!;
+    const factor = corner.width / before.width;
+    expect(factor).toBeGreaterThan(1.3);
+    expect(corner.height / before.height).toBeCloseTo(factor, 1);
+    const frameAfter = (await frame.boundingBox())!;
+    expect(frameAfter.x).toBeCloseTo(frameBefore.x, 0);
+    expect(frameAfter.y).toBeCloseTo(frameBefore.y, 0);
+
+    // Rechts: alleen breder.
+    await pull('e', 40, 30);
+    const side = (await stroke.boundingBox())!;
+    expect(side.width).toBeGreaterThan(corner.width + 30);
+    expect(side.height).toBeCloseTo(corner.height, 0);
+
+    // Elke sleepbeweging is één stap.
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await stroke.boundingBox())!.width).toBeCloseTo(corner.width, 0);
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await stroke.boundingBox())!.width).toBeCloseTo(before.width, 0);
+  });
+
   test('een streep staat echt in de PDF, op de plek van het scherm', async ({ page, isMobile }) => {
     test.skip(isMobile, 'Precies slepen op de pagina: desktop');
     await openEdit(page);
