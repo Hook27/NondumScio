@@ -886,6 +886,53 @@ test.describe('annotaties: op een telefoon en toegankelijkheid', () => {
     );
   });
 
+  for (const width of [360, 412]) {
+    test(`Ongedaan maken en Opnieuw blijven op een telefoon in beeld (${width} breed)`, async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(!isMobile, 'Alleen voor de telefoonindeling');
+      await page.setViewportSize({ width, height: 800 });
+      await openEdit(page);
+      const toolbar = page.getByRole('toolbar', { name: nl.edit.toolbar });
+      const tool = (name: string) => toolbar.getByRole('button', { name, exact: true });
+      const undo = tool(nl.pages.undo);
+      const redo = tool(nl.pages.redo);
+      const right = async (locator: typeof undo) => {
+        const box = (await locator.boundingBox())!;
+        return box.x + box.width;
+      };
+      const bar = (await toolbar.boundingBox())!;
+      const start = (await undo.boundingBox())!;
+      // Helemaal in de balk, terwijl er meer gereedschappen zijn dan er passen.
+      expect(await right(redo)).toBeLessThanOrEqual(bar.x + bar.width);
+      // Rechts evenveel ruimte als links van het eerste gereedschap.
+      const first = (await tool(nl.edit.select).boundingBox())!;
+      expect(bar.x + bar.width - (await right(redo))).toBeCloseTo(first.x - bar.x, 0);
+      expect(await toolbar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(20);
+
+      // Met de focus schuift het laatste gereedschap ernaast, niet erachter.
+      await tool(nl.edit.marker).focus();
+      await expect.poll(() => right(tool(nl.edit.marker))).toBeLessThanOrEqual(start.x);
+      // Helemaal doorgeschoven staan de knoppen nog op precies dezelfde plek.
+      await toolbar.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+      await expect.poll(() => toolbar.evaluate((el) => el.scrollLeft)).toBeGreaterThan(20);
+      expect((await undo.boundingBox())!.x).toBeCloseTo(start.x, 0);
+      expect(await right(tool(nl.edit.marker))).toBeLessThanOrEqual(start.x);
+
+      // En ze doen het: terug naar het begin, een vak plaatsen en met een tik ongedaan maken.
+      await toolbar.evaluate((el) => el.scrollTo({ left: 0 }));
+      await tool(nl.edit.highlight).tap();
+      await pages(page).first().focus();
+      await page.keyboard.press('Enter');
+      await expect(annotations(page)).toHaveCount(1);
+      await undo.tap();
+      await expect(annotations(page)).toHaveCount(0);
+      await redo.tap();
+      await expect(annotations(page)).toHaveCount(1);
+    });
+  }
+
   test('met een tik plaats je tekst en teken je een vak (aanraken)', async ({ page, isMobile }) => {
     test.skip(!isMobile, 'Alleen voor de telefoonindeling');
     await openEdit(page);

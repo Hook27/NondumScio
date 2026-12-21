@@ -609,7 +609,7 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
                 />
               ))}
             </div>
-            <div class="toolbar__group">
+            <div class="toolbar__group toolbar__group--pinned">
               <IconButton
                 icon="undo"
                 label={t.pages.undo}
