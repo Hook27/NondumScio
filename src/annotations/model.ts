@@ -1,3 +1,6 @@
+import type { Point } from './geometry';
+import { penBounds } from './pen';
+
 /**
  * Annotaties: tekst, markeringen en vormen die je op een pagina zet. Ze horen bij een
  * pagina van het pagina-plan (`page` is `PageItem.key`) en bewegen dus mee als die pagina
@@ -9,7 +12,7 @@
  * plek van de inhoud staan, ook als je de pagina daarna draait.
  */
 
-export type Tool = 'select' | 'text' | 'highlight' | 'rect' | 'line' | 'redact';
+export type Tool = 'select' | 'text' | 'highlight' | 'rect' | 'line' | 'pen' | 'redact';
 
 export type TextAnnotation = {
   id: number;
@@ -54,7 +57,20 @@ export type LineAnnotation = {
   strokeWidth: number;
 };
 
-export type Annotation = TextAnnotation | BoxAnnotation | LineAnnotation;
+/**
+ * Een streep uit de vrije hand: de punten waar de pen langs ging, in volgorde. Getekend als
+ * vloeiende lijn door die punten (zie `penCurve`), met ronde hoeken en uiteinden.
+ */
+export type PenAnnotation = {
+  id: number;
+  page: number;
+  kind: 'pen';
+  points: Point[];
+  color: string;
+  strokeWidth: number;
+};
+
+export type Annotation = TextAnnotation | BoxAnnotation | LineAnnotation | PenAnnotation;
 
 /** De kleuren om uit te kiezen; de naam (voor de vertaling) en de kleur zelf. */
 export const COLORS = [
@@ -74,6 +90,7 @@ export const DEFAULT_COLOR: Record<Exclude<Tool, 'select'>, string> = {
   highlight: '#ffd60a',
   rect: '#d92d20',
   line: '#d92d20',
+  pen: '#d92d20',
   redact: '#000000',
 };
 
@@ -135,6 +152,12 @@ export function annotationsOf(annotations: readonly Annotation[], page: number):
 
 /** Een annotatie verplaatst over (dx, dy) punten. */
 export function moved(annotation: Annotation, dx: number, dy: number): Annotation {
+  if (annotation.kind === 'pen') {
+    return {
+      ...annotation,
+      points: annotation.points.map(({ x, y }) => ({ x: x + dx, y: y + dy })),
+    };
+  }
   if (annotation.kind === 'line') {
     return {
       ...annotation,
@@ -163,6 +186,10 @@ export function boxFrom(x1: number, y1: number, x2: number, y2: number) {
 /** Of een annotatie zo klein is dat het een klik was en geen tekening. */
 export function tooSmall(annotation: Annotation): boolean {
   if (annotation.kind === 'text') return annotation.text.trim() === '';
+  if (annotation.kind === 'pen') {
+    const { width, height } = penBounds(annotation.points);
+    return Math.hypot(width, height) < MIN_DRAW;
+  }
   if (annotation.kind === 'line') {
     return Math.hypot(annotation.x2 - annotation.x1, annotation.y2 - annotation.y1) < MIN_DRAW;
   }
@@ -187,6 +214,13 @@ export function keptOnPage(
   }
   if (annotation.kind === 'text') {
     return { ...annotation, x: clampX(annotation.x), y: clampY(annotation.y) };
+  }
+  if (annotation.kind === 'pen') {
+    // De hele streep schuift mee, zodat hij er hetzelfde uit blijft zien.
+    const bounds = penBounds(annotation.points);
+    const x = Math.min(Math.max(bounds.x, 0), Math.max(page.width - bounds.width, 0));
+    const y = Math.min(Math.max(bounds.y, 0), Math.max(page.height - bounds.height, 0));
+    return moved(annotation, x - bounds.x, y - bounds.y);
   }
   const x = Math.min(Math.max(annotation.x, 0), Math.max(page.width - annotation.width, 0));
   const y = Math.min(Math.max(annotation.y, 0), Math.max(page.height - annotation.height, 0));

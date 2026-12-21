@@ -18,9 +18,11 @@ import {
   type Annotation,
   type BoxAnnotation,
   type LineAnnotation,
+  type PenAnnotation,
   type TextAnnotation,
   type Tool,
 } from '../annotations/model';
+import { clampPoint, penBounds, penPath, simplify } from '../annotations/pen';
 import { textWidth, watermarkShape, type WatermarkPlan } from '../annotations/watermark';
 import { useI18n } from '../i18n/LanguageContext';
 import { format } from '../i18n/format';
@@ -306,9 +308,11 @@ export const AnnotatePage = memo(function AnnotatePage({
       controller.edit(created.id);
       event.preventDefault();
     } else {
-      const created = controller.create(tool, item.key, at, at);
+      // Een streep met de pen begint en blijft op de pagina.
+      const from = tool === 'pen' ? clampPoint(at, base) : at;
+      const created = controller.create(tool, item.key, from, from);
       controller.setDraft(created);
-      drag.current = { mode: 'draw', start: at, original: created, moved: false };
+      drag.current = { mode: 'draw', start: from, original: created, moved: false };
       event.preventDefault();
     }
   };
@@ -326,7 +330,17 @@ export const AnnotatePage = memo(function AnnotatePage({
       controller.setDraft(keptOnPage(moved(original, dx, dy), base));
     } else if (current.mode === 'draw') {
       current.moved = true;
-      controller.setDraft(reshaped(original, current.start, at));
+      if (original.kind === 'pen') {
+        // Bij een snelle beweging ook de plekken tussendoor, anders wordt een bocht hoekig.
+        const between = event.getCoalescedEvents?.() ?? [];
+        const points = (between.length > 0 ? between : [event]).map((e) =>
+          clampPoint(pointerAt(e), base),
+        );
+        current.original = { ...original, points: [...original.points, ...points] };
+        controller.setDraft(current.original);
+      } else {
+        controller.setDraft(reshaped(original, current.start, at));
+      }
     } else if (current.mode === 'resize') {
       current.moved = true;
       controller.setDraft(resized(original, current.handle!, at, base, extra));
@@ -341,8 +355,15 @@ export const AnnotatePage = memo(function AnnotatePage({
     candidateClick.current = null;
     if (clicked !== null && !current?.moved) controller.toggleCandidate?.(clicked);
     if (!current) return;
-    if (current.moved) controller.commitDraft();
-    else controller.setDraft(null);
+    if (!current.moved) {
+      controller.setDraft(null);
+      return;
+    }
+    // Een streep van de pen met alleen de punten die nodig zijn (zonder zichtbaar verschil).
+    if (current.mode === 'draw' && current.original?.kind === 'pen') {
+      controller.setDraft({ ...current.original, points: simplify(current.original.points) });
+    }
+    controller.commitDraft();
   };
 
   /**
@@ -394,7 +415,8 @@ export const AnnotatePage = memo(function AnnotatePage({
   const onPageKey = (event: KeyboardEvent) => {
     if (event.target !== event.currentTarget || event.key !== 'Enter') return;
     const tool = controller.tool;
-    if (tool === 'select') return;
+    // Met de pen teken je uit de vrije hand: daar is geen vaste vorm voor om neer te zetten.
+    if (tool === 'select' || tool === 'pen') return;
     const middle = { x: base.width / 2, y: base.height / 2 };
     if (tool === 'text') {
       const created = controller.create('text', item.key, middle);
@@ -426,7 +448,9 @@ export const AnnotatePage = memo(function AnnotatePage({
           ? t.edit.rectOf
           : annotation.kind === 'redact'
             ? t.redact.boxOf
-            : t.edit.lineOf;
+            : annotation.kind === 'pen'
+              ? t.edit.penOf
+              : t.edit.lineOf;
 
   const common = (annotation: Annotation) => ({
     'data-annotation': annotation.id,
@@ -517,6 +541,18 @@ export const AnnotatePage = memo(function AnnotatePage({
               />
             );
           }
+          if (annotation.kind === 'pen') {
+            return (
+              <PenShape
+                key={annotation.id}
+                annotation={annotation}
+                toScreen={toScreen}
+                scale={scale}
+                selected={isSelected}
+                attributes={attributes}
+              />
+            );
+          }
           if (annotation.kind === 'line') {
             return (
               <LineShape
@@ -543,9 +579,10 @@ export const AnnotatePage = memo(function AnnotatePage({
           );
         })}
         {watermark && <WatermarkMark plan={watermark} shown={shown} scale={scale} />}
-        {selected && selected.id !== controller.editingId && selected.kind !== 'text' && (
-          <Handles annotation={selected} toScreen={toScreen} />
-        )}
+        {selected &&
+          selected.id !== controller.editingId &&
+          selected.kind !== 'text' &&
+          selected.kind !== 'pen' && <Handles annotation={selected} toScreen={toScreen} />}
       </svg>
       {draft?.kind === 'text' && draft.id === controller.editingId && (
         <TextEditor
@@ -820,6 +857,75 @@ function LineShape({
         stroke-linecap="round"
         pointer-events="none"
       />
+    </g>
+  );
+}
+
+/**
+ * Een streep uit de vrije hand: dezelfde vloeiende lijn als in de PDF (zie `penCurve`). Een
+ * bredere, onzichtbare lijn eronder maakt hem makkelijker aan te wijzen. Geselecteerd staat er een
+ * stippelkader omheen, zonder greepjes: de vorm van een streep pas je niet aan.
+ */
+function PenShape({
+  annotation,
+  toScreen,
+  scale,
+  selected,
+  attributes,
+}: {
+  annotation: PenAnnotation;
+  toScreen: (point: Point) => Point;
+  scale: number;
+  selected: boolean;
+  attributes: Attributes;
+}) {
+  const path = penPath(annotation.points, toScreen);
+  const width = annotation.strokeWidth * scale;
+  let frame = null;
+  if (selected) {
+    const bounds = penBounds(annotation.points);
+    const corners = [
+      toScreen({ x: bounds.x, y: bounds.y }),
+      toScreen({ x: bounds.x + bounds.width, y: bounds.y + bounds.height }),
+    ];
+    const xs = corners.map((corner) => corner.x);
+    const ys = corners.map((corner) => corner.y);
+    const pad = 3 + width / 2;
+    frame = (
+      <rect
+        class="annotate-shape__outline"
+        x={Math.min(...xs) - pad}
+        y={Math.min(...ys) - pad}
+        width={Math.max(...xs) - Math.min(...xs) + 2 * pad}
+        height={Math.max(...ys) - Math.min(...ys) + 2 * pad}
+        pointer-events="none"
+      />
+    );
+  }
+  return (
+    <g
+      {...attributes}
+      class={`annotate-shape annotate-shape--pen${selected ? ' annotate-shape--selected' : ''}`}
+    >
+      <path
+        d={path}
+        fill="none"
+        stroke="transparent"
+        stroke-width={Math.max(width, 14)}
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        pointer-events="stroke"
+      />
+      <path
+        d={path}
+        fill="none"
+        stroke={annotation.color}
+        stroke-width={width}
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        pointer-events="none"
+      />
+      {frame}
     </g>
   );
 }

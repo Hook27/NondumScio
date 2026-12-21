@@ -197,6 +197,7 @@ describe('Bewerken: annoteren', () => {
       ['h', nl.edit.highlight],
       ['r', nl.edit.rect],
       ['l', nl.edit.line],
+      ['p', nl.edit.pen],
     ] as const) {
       press(key);
       expect(button(name).getAttribute('aria-pressed'), name).toBe('true');
@@ -1144,5 +1145,243 @@ describe('Bewerken: watermerk', () => {
     await screen.findByRole('list', { name: nl.edit.pages });
     expect(marks()).toHaveLength(0);
     expect((screen.getByLabelText(w.on) as HTMLInputElement).checked).toBe(false);
+  });
+});
+
+describe('Bewerken: vrije pen', () => {
+  // In jsdom staat elke pagina op (0, 0): een punt op het scherm is een punt in beeldpunten op de
+  // pagina, en de streep staat in dezelfde maat.
+  const overlay = (n = 1) => pageNr(n).querySelector('svg')!;
+  /** De zichtbare lijn van een streep (de eerste is de bredere, onzichtbare om aan te wijzen). */
+  const line = (i = 0) => shapes()[i]!.querySelectorAll('path')[1]!;
+  /** Alle getallen in het pad: begin (x, y), dan per bocht twee stuurpunten en het eindpunt. */
+  const numbers = (i = 0) =>
+    line(i)
+      .getAttribute('d')!
+      .match(/-?[\d.]+/g)!
+      .map(Number);
+  const curves = (i = 0) => line(i).getAttribute('d')!.split('C').length - 1;
+  const ends = (i = 0) => {
+    const all = numbers(i);
+    return [all.slice(0, 2), all.slice(-2)];
+  };
+  const init = { button: 0, pointerId: 3, pointerType: 'mouse' };
+  /** Een streep: neerzetten op het eerste punt, langs de andere bewegen en optillen. */
+  function draw(points: number[][], target: Element = overlay()) {
+    const [first, ...rest] = points;
+    fireEvent.pointerDown(target, { ...init, clientX: first![0], clientY: first![1] });
+    for (const [x, y] of rest)
+      fireEvent.pointerMove(overlay(), { ...init, clientX: x, clientY: y });
+    const last = points.at(-1)!;
+    fireEvent.pointerUp(overlay(), { ...init, clientX: last[0], clientY: last[1] });
+  }
+  const zigzag = [
+    [100, 100],
+    [130, 160],
+    [160, 110],
+    [200, 180],
+  ];
+  const download = async () => {
+    fireEvent.click(button(nl.pages.save));
+    fireEvent.click(screen.getByRole('button', { name: nl.saveDialog.download }));
+    await waitFor(() => expect(downloadPdf).toHaveBeenCalledTimes(1));
+    return vi.mocked(buildPdf).mock.calls[0]![2]!;
+  };
+
+  it('slepen tekent een vloeiende streep: één annotatie en één stap om ongedaan te maken', async () => {
+    await setup(1);
+    fireEvent.click(button(nl.edit.pen));
+    expect(button(nl.edit.pen).getAttribute('aria-pressed')).toBe('true');
+    expect(overlay().classList.contains('annotate-overlay--pen')).toBe(true);
+
+    // Tijdens het slepen staat het concept er al.
+    fireEvent.pointerDown(overlay(), { ...init, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(overlay(), { ...init, clientX: 130, clientY: 160 });
+    expect(shapes()).toHaveLength(1);
+    for (const [x, y] of zigzag.slice(2)) {
+      fireEvent.pointerMove(overlay(), { ...init, clientX: x, clientY: y });
+    }
+    fireEvent.pointerUp(overlay(), { ...init, clientX: 200, clientY: 180 });
+
+    expect(shapes()).toHaveLength(1);
+    expect(within(pageNr(1)).getByRole('button', { name: nl.edit.penOf })).toBeTruthy();
+    expect(screen.getByText(/1 annotatie/)).toBeTruthy();
+    // Van het eerste naar het laatste punt, in bochten: één per punt na het eerste.
+    expect(ends()).toEqual([
+      [100, 100],
+      [200, 180],
+    ]);
+    expect(curves()).toBe(3);
+    expect(line().getAttribute('stroke-linecap')).toBe('round');
+    expect(line().getAttribute('stroke-linejoin')).toBe('round');
+
+    fireEvent.click(button(nl.pages.undo));
+    expect(shapes()).toHaveLength(0);
+    expect(button(nl.pages.undo).disabled).toBe(true);
+    fireEvent.click(button(nl.pages.redo));
+    expect(shapes()).toHaveLength(1);
+  });
+
+  it('een klik zonder slepen tekent niets, en een krabbeltje van een paar beeldpunten ook niet', async () => {
+    await setup(1);
+    press('p');
+    draw([[100, 100]]);
+    expect(shapes()).toHaveLength(0);
+    draw([
+      [100, 100],
+      [102, 101],
+    ]);
+    expect(shapes()).toHaveLength(0);
+    expect(button(nl.pages.undo).disabled).toBe(true);
+  });
+
+  it('neemt bij een snelle beweging ook de plekken tussendoor mee', async () => {
+    await setup(1);
+    press('p');
+    fireEvent.pointerDown(overlay(), { ...init, clientX: 100, clientY: 100 });
+    // De browser bundelt de bewegingen tot één gebeurtenis; de plekken ertussen staan erbij.
+    const move = new MouseEvent('pointermove', { bubbles: true, clientX: 200, clientY: 180 });
+    const between = [
+      [130, 160],
+      [160, 110],
+      [200, 180],
+    ].map(([clientX, clientY]) => ({ clientX, clientY }));
+    Object.defineProperty(move, 'getCoalescedEvents', { value: () => between });
+    fireEvent(overlay(), move);
+    fireEvent.pointerUp(overlay(), { ...init, clientX: 200, clientY: 180 });
+    expect(curves()).toBe(3);
+    // Zonder die plekken (een gewone beweging) alleen een recht stuk.
+    fireEvent.pointerDown(overlay(), { ...init, clientX: 300, clientY: 300 });
+    fireEvent.pointerMove(overlay(), { ...init, clientX: 400, clientY: 380 });
+    fireEvent.pointerUp(overlay(), { ...init, clientX: 400, clientY: 380 });
+    expect(curves(1)).toBe(1);
+  });
+
+  it('houdt na het loslaten alleen de punten die nodig zijn', async () => {
+    await setup(1);
+    press('p');
+    // Bijna recht: de punten ertussen voegen niets toe.
+    draw([
+      [100, 100],
+      [140, 100.1],
+      [180, 99.9],
+      [220, 100],
+    ]);
+    expect(curves()).toBe(1);
+    expect(ends()).toEqual([
+      [100, 100],
+      [220, 100],
+    ]);
+  });
+
+  it('blijft op de pagina: wat je buiten de pagina tekent, komt op de rand', async () => {
+    await setup(1);
+    press('p');
+    draw([
+      [100, 100],
+      [40, 60],
+      [-50, 30],
+    ]);
+    expect(ends()[1]).toEqual([0, 30]);
+    // Ook als je buiten de pagina begint (de aanwijzer is vastgehouden).
+    draw([
+      [-20, -10],
+      [60, 80],
+      [90, 40],
+    ]);
+    expect(ends(1)[0]).toEqual([0, 0]);
+  });
+
+  it('geselecteerd: een stippelkader, geen greepjes; verschuiven en verwijderen zoals elke annotatie', async () => {
+    await setup(1);
+    press('p');
+    draw(zigzag);
+    // Net getekend is hij geselecteerd.
+    expect(shapes()[0]!.getAttribute('aria-pressed')).toBe('true');
+    expect(shapes()[0]!.querySelector('.annotate-shape__outline')).toBeTruthy();
+    expect(document.querySelector('[data-handle]')).toBeNull();
+
+    // Met Selecteren de streep oppakken (de brede, onzichtbare lijn) en verslepen.
+    press('v');
+    const hit = shapes()[0]!.querySelector('path')!;
+    fireEvent.pointerDown(hit, { ...init, clientX: 130, clientY: 160 });
+    fireEvent.pointerMove(overlay(), { ...init, clientX: 150, clientY: 170 });
+    fireEvent.pointerUp(overlay(), { ...init, clientX: 150, clientY: 170 });
+    expect(ends()).toEqual([
+      [120, 110],
+      [220, 190],
+    ]);
+    // De pijltjes schuiven hem, Delete haalt hem weg.
+    fireEvent.focus(shapes()[0]!);
+    fireEvent.keyDown(shapes()[0]!, { key: 'ArrowLeft', shiftKey: true });
+    expect(ends()[0]).toEqual([110, 110]);
+    fireEvent.keyDown(shapes()[0]!, { key: 'Delete' });
+    expect(shapes()).toHaveLength(0);
+  });
+
+  it('kleur en dikte: rood als standaard, en achteraf aan te passen', async () => {
+    await setup(1);
+    press('p');
+    expect(button(nl.edit.colors.red).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByLabelText(nl.edit.strokeWidth)).toBeTruthy();
+    draw(zigzag);
+    expect(line().getAttribute('stroke')).toBe('#d92d20');
+    const thin = Number(line().getAttribute('stroke-width'));
+    fireEvent.click(button(nl.edit.colors.blue));
+    expect(line().getAttribute('stroke')).toBe('#2c56c9');
+    fireEvent.change(screen.getByLabelText(nl.edit.strokeWidth), { target: { value: '6' } });
+    expect(Number(line().getAttribute('stroke-width')) / thin).toBeCloseTo(3, 5);
+    // De volgende streep krijgt dezelfde keuze.
+    draw([
+      [300, 300],
+      [340, 360],
+      [380, 310],
+    ]);
+    expect(line(1).getAttribute('stroke')).toBe('#2c56c9');
+    expect(Number(line(1).getAttribute('stroke-width')) / thin).toBeCloseTo(3, 5);
+  });
+
+  it('inzoomen: de streep groeit mee, ook in dikte', async () => {
+    await setup(1);
+    press('p');
+    draw(zigzag);
+    // Passend is één punt op de pagina één beeldpunt (zie testLayout): 2 punten dik.
+    expect(Number(line().getAttribute('stroke-width'))).toBe(2);
+    fireEvent.click(button(nl.pageBar.zoomIn));
+    const scale = Number(pageNr(1).style.width.replace('px', '')) / 595;
+    expect(scale).toBeCloseTo(96 / 72, 3);
+    expect(Number(line().getAttribute('stroke-width'))).toBeCloseTo(2 * scale, 5);
+    const [start, end] = ends();
+    expect(start![0]).toBeCloseTo(100 * scale, 1);
+    expect(end![1]).toBeCloseTo(180 * scale, 1);
+  });
+
+  it('Enter op de pagina plaatst met de pen niets: vrij tekenen gaat met een beweging', async () => {
+    await setup(1);
+    press('p');
+    fireEvent.keyDown(pageNr(1), { key: 'Enter' });
+    expect(shapes()).toHaveLength(0);
+  });
+
+  it('gaat mee in de download, met de punten op de pagina', async () => {
+    await setup(1);
+    press('p');
+    draw(zigzag);
+    const options = await download();
+    expect(options.annotations).toHaveLength(1);
+    const stroke = options.annotations![0]!;
+    expect(stroke).toMatchObject({ kind: 'pen', color: '#d92d20', strokeWidth: 2 });
+    expect(stroke.kind === 'pen' && stroke.points.length).toBe(4);
+  });
+
+  it('bij Redigeren staat een streep er alleen: zichtbaar, niet te pakken', async () => {
+    const { switchTo } = await setup(1);
+    press('p');
+    draw(zigzag);
+    await switchTo('redact');
+    expect(shapes()).toHaveLength(0);
+    const inert = document.querySelector('[data-inert]')!;
+    expect(inert.classList.contains('annotate-shape--pen')).toBe(true);
+    expect(inert.getAttribute('aria-hidden')).toBe('true');
   });
 });

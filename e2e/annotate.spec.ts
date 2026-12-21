@@ -642,6 +642,125 @@ test.describe('annotaties: andere taken', () => {
   });
 });
 
+test.describe('annotaties: vrije pen', () => {
+  /**
+   * Een streep met de muis langs de punten (in punten op de pagina), met tussenstappen zoals bij
+   * een echte hand.
+   */
+  async function scribble(page: Page, points: [number, number][], steps = 12) {
+    const [first, ...rest] = points;
+    const start = await pointOn(page, 0, ...first!);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    for (const point of rest) {
+      const to = await pointOn(page, 0, ...point);
+      await page.mouse.move(to.x, to.y, { steps });
+    }
+    await page.mouse.up();
+  }
+
+  async function download(page: Page) {
+    const file = await downloadVia(page, page.getByRole('button', { name: nl.pages.save }));
+    return readFileSync((await file.path())!);
+  }
+
+  test('met de pen teken je uit de vrije hand; een klik tekent niets; Ctrl+Z haalt de hele streep weg', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Precies slepen op de pagina: desktop (op een telefoon: aparte test)');
+    await openEdit(page);
+    await chooseTool(page, nl.edit.pen);
+    await scribble(page, [
+      [100, 150],
+      [160, 220],
+      [220, 140],
+      [300, 230],
+    ]);
+    await expect(annotations(page)).toHaveCount(1);
+    await expect(annotations(page).first()).toHaveAccessibleName(nl.edit.penOf);
+    // Een vloeiende lijn: bochten, geen rechte stukken.
+    const d = await annotations(page).first().locator('path').nth(1).getAttribute('d');
+    expect(d!.split('C').length - 1).toBeGreaterThan(2);
+
+    // Een klik is geen tekening.
+    const point = await pointOn(page, 0, 400, 400);
+    await page.mouse.click(point.x, point.y);
+    await expect(annotations(page)).toHaveCount(1);
+
+    await page.keyboard.press('Control+z');
+    await expect(annotations(page)).toHaveCount(0);
+    await page.keyboard.press('Control+y');
+    await expect(annotations(page)).toHaveCount(1);
+  });
+
+  test('een streep staat echt in de PDF, op de plek van het scherm', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Precies slepen op de pagina: desktop');
+    await openEdit(page);
+    await chooseTool(page, nl.edit.pen);
+    await page.getByLabel(nl.edit.strokeWidth).selectOption('6');
+    // Een hoek: eerst naar rechts, dan omlaag.
+    await scribble(
+      page,
+      [
+        [100, 300],
+        [400, 300],
+        [400, 500],
+      ],
+      30,
+    );
+    await expect(annotations(page)).toHaveCount(1);
+
+    const result = await download(page);
+    expect((await PDFDocument.load(result)).getPageCount()).toBe(1);
+    const png = await renderToPng(page, result);
+    const seen = await probe(page, png, {
+      points: [
+        [250, 300], // op het eerste stuk
+        [400, 420], // op het tweede stuk
+        [399, 301], // in de hoek: die blijft (bijna) scherp
+        [300, 400], // binnen de hoek: leeg
+        [250, 320], // onder het eerste stuk: leeg
+      ],
+    });
+    const [first, second, corner, inside, below] = seen.colors as number[][];
+    for (const [name, color] of [
+      ['eerste stuk', first],
+      ['tweede stuk', second],
+      ['hoek', corner],
+    ] as const) {
+      // Rood: duidelijk anders dan de achtergrond, met veel rood.
+      expect(distance(color!, BACKGROUND), name).toBeGreaterThan(60);
+      expect(color![0]!, name).toBeGreaterThan(color![2]!);
+    }
+    expect(distance(inside!, BACKGROUND)).toBeLessThan(20);
+    expect(distance(below!, BACKGROUND)).toBeLessThan(20);
+  });
+
+  test('op een telefoon teken je met een vinger: de pagina blijft staan en de streep volgt', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(!isMobile, 'Alleen voor de telefoonindeling');
+    await openEdit(page);
+    await page.keyboard.press('p');
+    await pages(page).first().scrollIntoViewIfNeeded();
+    const box = (await pages(page).first().boundingBox())!;
+    const y = Math.min(box.y + 120, page.viewportSize()!.height - 150);
+    await touchDrag(page, { x: box.x + 60, y }, { x: box.x + 220, y: y + 60 });
+    await expect(annotations(page)).toHaveCount(1);
+    await expect(annotations(page).first()).toHaveAccessibleName(nl.edit.penOf);
+    // Had de vinger de pagina laten scrollen, dan stond de pagina nu elders en was de streep korter.
+    // (Het scrollgetal zelf kan wel veranderen: boven de pagina verschijnt de knop Verwijderen, en
+    // de browser houdt de pagina dan op zijn plek.)
+    const after = (await pages(page).first().boundingBox())!;
+    expect(Math.abs(after.y - box.y)).toBeLessThan(2);
+    const stroke = (await annotations(page).first().locator('path').nth(1).boundingBox())!;
+    expect(stroke.width).toBeGreaterThan(150);
+    expect(stroke.height).toBeGreaterThan(50);
+  });
+});
+
 test.describe('annotaties: op een telefoon en toegankelijkheid', () => {
   test('op een telefoon is alles bereikbaar: gereedschappen, pagina en vaste downloadknop', async ({
     page,
@@ -692,7 +811,7 @@ test.describe('annotaties: op een telefoon en toegankelijkheid', () => {
   });
 
   for (const theme of ['light', 'dark'] as const) {
-    test(`het scherm met annotaties is toegankelijk (${theme})`, async ({ page }) => {
+    test(`het scherm met annotaties is toegankelijk (${theme})`, async ({ page, isMobile }) => {
       await openEdit(page, 2, theme);
       for (const key of ['t', 'h', 'r', 'l']) {
         await page.keyboard.press(key);
@@ -704,6 +823,15 @@ test.describe('annotaties: op een telefoon en toegankelijkheid', () => {
         }
       }
       await expect(annotations(page)).toHaveCount(4);
+      // Een streep van de pen (die zet je niet met Enter): geselecteerd, met zijn stippelkader.
+      if (!isMobile) {
+        await page.keyboard.press('p');
+        await pages(page)
+          .first()
+          .evaluate((element) => element.scrollIntoView({ block: 'center' }));
+        await drag(page, [100, 470], [300, 520]);
+        await expect(annotations(page)).toHaveCount(5);
+      }
       await page.getByRole('button', { name: nl.info }).click();
       const result = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
