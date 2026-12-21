@@ -40,7 +40,7 @@ const multiply = ([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix): Matri
  * leest: kleur, dikte, uiteinden, hoeken, de soorten stukken (rechte lijn of bocht) en de omvang
  * op de pagina zoals je hem ziet (met /Rotate en de extra draaiing).
  */
-async function strokesOf(bytes: Uint8Array, pageNumber = 1) {
+async function strokesOf(bytes: Uint8Array, pageNumber = 1, how: 'stroke' | 'fill' = 'stroke') {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = new URL(
     '../../node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs',
@@ -67,21 +67,22 @@ async function strokesOf(bytes: Uint8Array, pageNumber = 1) {
     if (fn === OPS.save) stack.push({ ...state });
     else if (fn === OPS.restore) state = stack.pop() ?? state;
     else if (fn === OPS.transform) state.matrix = multiply(args as Matrix, state.matrix);
-    else if (fn === OPS.setStrokeRGBColor) state.color = args[0] as string;
-    else if (fn === OPS.setLineWidth) state.width = args[0] as number;
+    else if (fn === (how === 'fill' ? OPS.setFillRGBColor : OPS.setStrokeRGBColor)) {
+      state.color = args[0] as string;
+    } else if (fn === OPS.setLineWidth) state.width = args[0] as number;
     else if (fn === OPS.setGState) {
       for (const [key, value] of args[0] as [string, number][]) {
         if (key === 'CA') state.opacity = value;
       }
     } else if (fn === OPS.setLineCap) state.cap = args[0] as number;
     else if (fn === OPS.setLineJoin) state.join = args[0] as number;
-    else if (fn === OPS.constructPath && args[0] === OPS.stroke) {
+    else if (fn === OPS.constructPath && args[0] === OPS[how]) {
       const [data] = args[1] as [ArrayLike<number>];
       const kinds = [];
       for (let k = 0; k < data.length;) {
         const kind = data[k]!;
         kinds.push(kind === 0 ? 'move' : kind === 1 ? 'line' : 'curve');
-        k += kind === 2 ? 7 : 3;
+        k += kind === 2 ? 7 : kind === 4 ? 1 : 3;
       }
       // De omvang die pdf.js zelf uitrekent (met de echte uitersten van de bochten), naar het scherm.
       const [x0, y0, x1, y1] = Array.from(args[2] as ArrayLike<number>);
@@ -190,5 +191,30 @@ describe('een streep van de pen in de PDF', () => {
     expect(lines[2]!.width).toBe(24);
     expect(lines[2]!.opacity).toBeCloseTo(0.4, 5);
     expectBox(lines[0]!.box, { x: 100, y: 100, width: 100, height: 200 / 3 });
+  });
+
+  it('met een stylus getekend is hij een gevulde vorm, dun waar je licht drukte en dik waar hard', async () => {
+    const start = initialPages(2);
+    const pages = rotatePages(start, new Set([start[1]!.key]), 90);
+    // Van heel licht (30 % van 10 punten) naar zo hard mogelijk (170 %).
+    const line = [
+      { x: 100, y: 300, pressure: 0 },
+      { x: 300, y: 300, pressure: 1 },
+    ];
+    const bytes = await buildPdf(new Map([[0, await makeSource([0, 0])]]), pages, {
+      annotations: [
+        stroke(pages[0]!.key, line, { strokeWidth: 10 }),
+        stroke(pages[1]!.key, line, { id: 2, strokeWidth: 10 }),
+      ],
+    });
+    expect(await strokesOf(bytes, 1)).toEqual([]);
+    const filled = await strokesOf(bytes, 1, 'fill');
+    expect(filled).toHaveLength(1);
+    expect(filled[0]!.color).toBe('#2c56c9');
+    // Links 1,5 voorbij het begin, rechts 8,5 voorbij het eind; boven en onder 8,5.
+    expectBox(filled[0]!.box, { x: 98.5, y: 291.5, width: 210, height: 17 });
+    // Een kwartslag gedraaid bij Pagina's: (x, y) staat op (800 − y, x).
+    const [turned] = await strokesOf(bytes, 2, 'fill');
+    expectBox(turned!.box, { x: 491.5, y: 98.5, width: 17, height: 210 });
   });
 });

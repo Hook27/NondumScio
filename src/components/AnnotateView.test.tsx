@@ -9,12 +9,19 @@ import { format } from '../i18n/format';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import type { LoadedPdf } from '../pdf/loader';
 import { buildPdf, downloadPdf } from '../pdf/save';
+import { penOutline } from '../annotations/pressure';
 import { Workspace } from './Workspace';
 import { stepEditZoom } from './AnnotateView';
 import { held } from '../lib/testFiles';
 import { giveAnnotatePagesWidth } from './testLayout';
 
 giveAnnotatePagesWidth();
+
+// Telt hoe vaak de vorm van een streep met druk wordt uitgerekend (verder werkt alles gewoon).
+vi.mock('../annotations/pressure', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../annotations/pressure')>();
+  return { ...original, penOutline: vi.fn(original.penOutline) };
+});
 
 vi.mock('../pdf/save', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../pdf/save')>()),
@@ -954,6 +961,240 @@ describe('Bewerken en Redigeren: meer vingers tegelijk', () => {
     two.move([260, 250]);
     two.up([260, 250]);
     expect(within(pageNr(1)).getAllByRole('button', { name: nl.edit.rectOf })).toHaveLength(1);
+  });
+});
+
+describe('Bewerken: tekenen met een stylus', () => {
+  const overlay = (n = 1) => pageNr(n).querySelector('svg')!;
+  /** De zichtbare vorm van een streep (de eerste is de onzichtbare lijn om aan te wijzen). */
+  const visible = (i = 0) => shapes()[i]!.querySelectorAll('path')[1]!;
+  const device = (pointerId: number, pointerType: string, n = 1) => {
+    const at = ([clientX, clientY, pressure = 0]: number[]) => ({
+      button: 0,
+      pointerId,
+      pointerType,
+      clientX,
+      clientY,
+      pressure,
+    });
+    return {
+      down: (point: number[]) => fireEvent.pointerDown(overlay(n), at(point)),
+      move: (point: number[]) => fireEvent.pointerMove(overlay(n), at(point)),
+      up: (point: number[]) => fireEvent.pointerUp(overlay(n), at(point)),
+      draw(points: number[][]) {
+        this.down(points[0]!);
+        for (const point of points.slice(1)) this.move(point);
+        this.up(points.at(-1)!);
+      },
+    };
+  };
+  const stylus = device(9, 'pen');
+  /** x, y en druk: van licht naar hard. */
+  const pressed = [
+    [100, 100, 0.2],
+    [130, 160, 0.6],
+    [160, 110, 0.8],
+    [200, 180, 1],
+  ];
+  const download = async () => {
+    fireEvent.click(button(nl.pages.save));
+    fireEvent.click(screen.getByRole('button', { name: nl.saveDialog.download }));
+    await waitFor(() => expect(downloadPdf).toHaveBeenCalledTimes(1));
+    return vi.mocked(buildPdf).mock.calls[0]![2]!.annotations!;
+  };
+
+  it('hoe harder je drukt, hoe dikker: een gevulde vorm, met de druk erbij in de download', async () => {
+    await setup(1);
+    press('p');
+    stylus.down(pressed[0]!);
+    stylus.move(pressed[1]!);
+    // Tijdens het tekenen al.
+    expect(visible().getAttribute('fill')).toBe('#d92d20');
+    expect(visible().getAttribute('stroke')).toBeNull();
+    stylus.move(pressed[2]!);
+    stylus.move(pressed[3]!);
+    stylus.up(pressed[3]!);
+    expect(shapes()).toHaveLength(1);
+    expect(visible().getAttribute('fill')).toBe('#d92d20');
+    expect(visible().getAttribute('d')!.endsWith('Z')).toBe(true);
+    // Het kader past om de dikste plek: halve dikte × 1,7 gehaald uit de gladgestreken druk.
+    const [stroke] = await download();
+    expect(stroke).toMatchObject({ kind: 'pen', strokeWidth: 2 });
+    const points = stroke!.kind === 'pen' ? stroke!.points : [];
+    expect(points.map(({ x, y }) => [x, y])).toEqual(pressed.map(([x, y]) => [x, y]));
+    // De eerste telt helemaal, elke volgende voor 40 %.
+    [0.2, 0.36, 0.536, 0.7216].forEach((pressure, i) =>
+      expect(points[i]!.pressure, `punt ${i}`).toBeCloseTo(pressure, 6),
+    );
+    const frame = shapes()[0]!.querySelector('.annotate-shape__outline')!;
+    expect(Number(frame.getAttribute('x'))).toBeCloseTo(100 - 3 - (0.3 + 1.4 * 0.7216), 6);
+  });
+
+  it('neemt de druk van de plekken tussendoor mee, en blijft op de pagina', async () => {
+    await setup(1);
+    press('p');
+    stylus.down([100, 100, 0.5]);
+    const move = new MouseEvent('pointermove', { bubbles: true, clientX: 200, clientY: 180 });
+    const between = [
+      { clientX: 130, clientY: 160, pressure: 1 },
+      { clientX: -40, clientY: 180, pressure: 1 },
+    ];
+    Object.defineProperty(move, 'getCoalescedEvents', { value: () => between });
+    Object.defineProperty(move, 'pointerId', { value: 9 });
+    fireEvent(overlay(), move);
+    stylus.up([-40, 180, 0]);
+    const [stroke] = await download();
+    const points = stroke!.kind === 'pen' ? stroke!.points : [];
+    expect(points.map(({ x }) => x)).toEqual([100, 130, 0]);
+    expect(points[1]!.pressure).toBeCloseTo(0.7, 6);
+    expect(points[2]!.pressure).toBeCloseTo(0.82, 6);
+  });
+
+  it('kleur en dikte veranderen de vorm achteraf, en inzoomen vergroot hem', async () => {
+    await setup(1);
+    press('p');
+    stylus.draw(pressed);
+    const before = visible().getAttribute('d');
+    fireEvent.click(button(nl.edit.colors.blue));
+    expect(visible().getAttribute('fill')).toBe('#2c56c9');
+    expect(visible().getAttribute('d')).toBe(before);
+    fireEvent.change(screen.getByLabelText(nl.edit.strokeWidth), { target: { value: '6' } });
+    const thick = visible().getAttribute('d')!;
+    expect(thick).not.toBe(before);
+    // Ingezoomd: de vorm is mee vergroot, en overal aan te wijzen (ook op de dikste plek).
+    for (let i = 0; i < 4; i++) fireEvent.click(button(nl.pageBar.zoomIn));
+    const scale = Number(pageNr(1).style.width.replace('px', '')) / 595;
+    expect(scale).toBeGreaterThan(2);
+    const start = (d: string) =>
+      d
+        .match(/[\d.]+/g)!
+        .slice(0, 2)
+        .map(Number);
+    expect(start(visible().getAttribute('d')!)[0]).toBeCloseTo(start(thick)[0]! * scale, 1);
+    const hit = shapes()[0]!.querySelector('path')!;
+    expect(Number(hit.getAttribute('stroke-width'))).toBeCloseTo(
+      6 * (0.3 + 1.4 * 0.7216) * scale,
+      4,
+    );
+    fireEvent.click(button(nl.pageBar.fitWidth));
+    fireEvent.click(button(nl.pages.undo));
+    expect(visible().getAttribute('d')).toBe(before);
+  });
+
+  it('muis, vinger en markeerstift houden één dikte, wat ze ook als druk melden', async () => {
+    await setup(1);
+    press('p');
+    device(1, 'mouse').draw(pressed);
+    device(2, 'touch').draw(pressed);
+    press('m');
+    stylus.draw(pressed);
+    expect(shapes()).toHaveLength(3);
+    for (const [i, width] of [2, 2, 12].entries()) {
+      expect(visible(i).getAttribute('fill')).toBe('none');
+      expect(visible(i).getAttribute('stroke-width')).toBe(String(width));
+    }
+    const strokes = await download();
+    for (const stroke of strokes) {
+      if (stroke.kind !== 'pen' && stroke.kind !== 'marker') throw new Error(stroke.kind);
+      expect(stroke.points.every((point) => !('pressure' in point))).toBe(true);
+    }
+  });
+
+  it('een stylus zonder drukmeting tekent gewoon in de gekozen dikte', async () => {
+    await setup(1);
+    press('p');
+    stylus.draw(pressed.map(([x, y]) => [x!, y!, 0.5]));
+    expect(visible().getAttribute('fill')).toBe('none');
+    expect(visible().getAttribute('stroke-width')).toBe('2');
+  });
+
+  it('rekent alleen de streep opnieuw uit die beweegt, niet de rest van de pagina', async () => {
+    await setup(1);
+    press('p');
+    stylus.draw(pressed);
+    stylus.draw(pressed.map(([x, y, p]) => [x! + 200, y! + 300, p!]));
+    vi.mocked(penOutline).mockClear();
+    press('v');
+    const hit = shapes()[1]!.querySelector('path')!;
+    const at = (clientX: number, clientY: number) => ({
+      button: 0,
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX,
+      clientY,
+    });
+    fireEvent.pointerDown(hit, at(330, 460));
+    for (let i = 1; i <= 5; i++) fireEvent.pointerMove(overlay(), at(330 + i * 10, 460));
+    fireEvent.pointerUp(overlay(), at(380, 460));
+    // Alleen de tweede streep (die begint op x = 300 en schuift naar rechts), hooguit één keer per beweging.
+    const starts = vi.mocked(penOutline).mock.calls.map(([points]) => points[0]!.x);
+    expect(starts).toEqual([310, 320, 330, 340, 350]);
+  });
+
+  it('de stylus gaat voor de hand die op het scherm rust', async () => {
+    await setup(2);
+    press('p');
+    const palm = device(3, 'touch');
+    // De hand komt eerst neer en schuift wat; dan pas de stylus.
+    palm.down([400, 500]);
+    palm.move([420, 540]);
+    stylus.down(pressed[0]!);
+    expect(shapes()).toHaveLength(1);
+    palm.move([450, 580]);
+    stylus.move(pressed[1]!);
+    palm.up([450, 580]);
+    stylus.move(pressed[2]!);
+    // Een vinger neemt het niet over van de stylus.
+    const other = device(4, 'touch', 2);
+    other.down([50, 50]);
+    other.move([90, 90]);
+    other.up([90, 90]);
+    stylus.move(pressed[3]!);
+    stylus.up(pressed[3]!);
+    const strokes = await download();
+    expect(strokes).toHaveLength(1);
+    const [stroke] = strokes;
+    expect(stroke!.kind === 'pen' && stroke!.points.map(({ x }) => x)).toEqual([
+      100, 130, 160, 200,
+    ]);
+  });
+
+  it('ook als de hand op een andere pagina ligt, of net iets versleept', async () => {
+    await setup(2);
+    press('p');
+    const palm = device(3, 'touch', 2);
+    palm.down([400, 500]);
+    palm.move([420, 540]);
+    stylus.down(pressed[0]!);
+    palm.move([450, 580]);
+    stylus.move(pressed[1]!);
+    palm.up([450, 580]);
+    stylus.move(pressed[2]!);
+    stylus.up(pressed[2]!);
+    expect(shapes()).toHaveLength(1);
+    expect(pageNr(1).querySelectorAll('[data-annotation]')).toHaveLength(1);
+    // De hand sleept een vak mee; de stylus tikt op een lege plek: het vak staat weer waar het stond.
+    press('r');
+    fireEvent.keyDown(pageNr(2), { key: 'Enter' });
+    press('v');
+    const box = pageNr(2).querySelector('[data-annotation] rect')!;
+    const place = () => box.getAttribute('x');
+    const before = place();
+    fireEvent.pointerDown(box, {
+      button: 0,
+      pointerId: 3,
+      pointerType: 'touch',
+      clientX: 300,
+      clientY: 420,
+    });
+    palm.move([350, 460]);
+    expect(place()).not.toBe(before);
+    const tip = device(9, 'pen', 2);
+    tip.down([20, 20, 0.5]);
+    tip.move([60, 60, 0.5]);
+    tip.up([60, 60, 0]);
+    palm.up([350, 460]);
+    expect(place()).toBe(before);
   });
 });
 

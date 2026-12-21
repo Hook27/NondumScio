@@ -1,5 +1,5 @@
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   displaySize,
   fromDisplay,
@@ -32,7 +32,16 @@ import {
   penPath,
   resizeStroke,
   simplify,
+  type PenPoint,
 } from '../annotations/pen';
+import {
+  hasPressure,
+  outlinePath,
+  penOutline,
+  smoothPressure,
+  widestWidth,
+  withoutFlatPressure,
+} from '../annotations/pressure';
 import { textWidth, watermarkShape, type WatermarkPlan } from '../annotations/watermark';
 import { useI18n } from '../i18n/LanguageContext';
 import { format } from '../i18n/format';
@@ -57,13 +66,16 @@ export type AnnotateController = {
   newId: () => number;
   /**
    * Vraagt of deze aanwijzer (vinger, muis of pen) nu iets mag doen: er tekent of sleept er maar één
-   * tegelijk, over alle pagina's heen. `false` als er al een ander bezig is.
+   * tegelijk, over alle pagina's heen. `false` als er al een ander bezig is. Een stylus gaat voor:
+   * de hand die op het scherm rust, kwam vaak eerder neer, en wat die begon vervalt.
    */
-  grab: (pointerId: number) => boolean;
+  grab: (pointerId: number, pointerType: string) => boolean;
+  /** Of deze aanwijzer nog steeds degene is die bezig is. */
+  holds: (pointerId: number) => boolean;
   /** Deze aanwijzer is klaar; de volgende mag weer. */
   release: (pointerId: number) => void;
   /** Een nieuwe annotatie met de gekozen kleur, lettergrootte en dikte, op een plek. */
-  create: (tool: Exclude<Tool, 'select'>, page: number, from: Point, to?: Point) => Annotation;
+  create: (tool: Exclude<Tool, 'select'>, page: number, from: PenPoint, to?: Point) => Annotation;
   setDraft: (annotation: Annotation | null) => void;
   /** Legt het concept vast (of gooit het weg als het te klein of leeg is). */
   commitDraft: () => void;
@@ -168,6 +180,8 @@ export const AnnotatePage = memo(function AnnotatePage({
   // De aanwijzer die op deze pagina bezig is. Andere vingers tellen niet mee, anders springt een
   // streep heen en weer tussen de vingers en maakt de eerste die optilt de tekening af.
   const pointer = useRef<number | null>(null);
+  const busy = (event: PointerEvent) =>
+    event.pointerId === pointer.current && controller.holds(event.pointerId);
   const letGo = () => {
     if (pointer.current !== null) controller.release(pointer.current);
     pointer.current = null;
@@ -257,10 +271,15 @@ export const AnnotatePage = memo(function AnnotatePage({
 
   /* Omrekenen tussen pagina (punten, basisstand) en scherm (beeldpunten) */
 
-  const toScreen = (point: Point): Point => {
-    const d = toDisplay(base, extra, point);
-    return { x: d.x * scale, y: d.y * scale };
-  };
+  // Dezelfde functie zolang de maat en draaiing gelijk blijven: dan hoeft een streep zijn vorm niet
+  // opnieuw uit te rekenen als er iets anders op de pagina beweegt.
+  const toScreen = useCallback(
+    (point: Point): Point => {
+      const d = toDisplay(base, extra, point);
+      return { x: d.x * scale, y: d.y * scale };
+    },
+    [base, extra, scale],
+  );
   /** Een vak uit de basisstand als rechthoek op het scherm (ook bij een gedraaide pagina). */
   const screenRect = (box: Box) => {
     const a = toScreen({ x: box.x, y: box.y });
@@ -278,6 +297,12 @@ export const AnnotatePage = memo(function AnnotatePage({
       x: (event.clientX - box.left) / scale,
       y: (event.clientY - box.top) / scale,
     });
+  };
+
+  /** Een punt van een streep: binnen de pagina, en met een stylus ook hoe hard je drukt. */
+  const strokePoint = (event: PointerEvent, stylus: boolean, previous?: number): PenPoint => {
+    const point = clampPoint(pointerAt(event), base);
+    return stylus ? { ...point, pressure: smoothPressure(event.pressure, previous) } : point;
   };
 
   /** Wat er op deze pagina staat: de vastgelegde annotaties, met het concept op zijn plek. */
@@ -300,11 +325,12 @@ export const AnnotatePage = memo(function AnnotatePage({
       }
       return;
     }
-    if (!controller.grab(event.pointerId)) {
+    if (!controller.grab(event.pointerId, event.pointerType)) {
       event.preventDefault();
       return;
     }
     pointer.current = event.pointerId;
+    drag.current = null;
     const target = event.target as Element;
     const handle = target.closest<SVGElement>('[data-handle]')?.dataset.handle;
     const annotationId = target.closest<SVGElement | HTMLElement>('[data-annotation]')?.dataset
@@ -346,7 +372,9 @@ export const AnnotatePage = memo(function AnnotatePage({
       event.preventDefault();
     } else {
       // Een streep uit de vrije hand begint en blijft op de pagina.
-      const from = isStrokeKind(tool) ? clampPoint(at, base) : at;
+      const from = isStrokeKind(tool)
+        ? strokePoint(event, tool === 'pen' && event.pointerType === 'pen')
+        : at;
       const created = controller.create(tool, item.key, from, from);
       controller.setDraft(created);
       drag.current = { mode: 'draw', start: from, original: created, moved: false };
@@ -355,7 +383,7 @@ export const AnnotatePage = memo(function AnnotatePage({
   };
 
   const onPointerMove = (event: PointerEvent) => {
-    if (event.pointerId !== pointer.current) return;
+    if (!busy(event)) return;
     const current = drag.current;
     if (!current?.original) return;
     const at = pointerAt(event);
@@ -371,9 +399,11 @@ export const AnnotatePage = memo(function AnnotatePage({
       if (isStroke(original)) {
         // Bij een snelle beweging ook de plekken tussendoor, anders wordt een bocht hoekig.
         const between = event.getCoalescedEvents?.() ?? [];
-        const points = (between.length > 0 ? between : [event]).map((e) =>
-          clampPoint(pointerAt(e), base),
-        );
+        let last = original.points[original.points.length - 1];
+        const points = (between.length > 0 ? between : [event]).map((e) => {
+          last = strokePoint(e, hasPressure(original.points), last?.pressure);
+          return last;
+        });
         current.original = { ...original, points: [...original.points, ...points] };
         controller.setDraft(current.original);
       } else {
@@ -386,7 +416,7 @@ export const AnnotatePage = memo(function AnnotatePage({
   };
 
   const onPointerUp = (event: PointerEvent) => {
-    if (event.pointerId !== pointer.current) return;
+    if (!busy(event)) return;
     letGo();
     const current = drag.current;
     drag.current = null;
@@ -401,7 +431,8 @@ export const AnnotatePage = memo(function AnnotatePage({
     }
     // Een streep uit de vrije hand met alleen de punten die nodig zijn (zonder zichtbaar verschil).
     if (current.mode === 'draw' && current.original && isStroke(current.original)) {
-      controller.setDraft({ ...current.original, points: simplify(current.original.points) });
+      const points = simplify(withoutFlatPressure(current.original.points));
+      controller.setDraft({ ...current.original, points });
     }
     controller.commitDraft();
   };
@@ -538,7 +569,7 @@ export const AnnotatePage = memo(function AnnotatePage({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={(event) => {
-          if (event.pointerId !== pointer.current) return;
+          if (!busy(event)) return;
           letGo();
           drag.current = null;
           candidateClick.current = null;
@@ -938,7 +969,7 @@ function penFrame(
   ];
   const xs = corners.map((corner) => corner.x);
   const ys = corners.map((corner) => corner.y);
-  const pad = 3 + (annotation.strokeWidth * scale) / 2;
+  const pad = 3 + (widestWidth(annotation.points, annotation.strokeWidth) * scale) / 2;
   return {
     x0: Math.min(...xs) - pad,
     y0: Math.min(...ys) - pad,
@@ -951,7 +982,8 @@ function penFrame(
  * Een streep uit de vrije hand: dezelfde vloeiende lijn als in de PDF (zie `penCurve`). Een
  * bredere, onzichtbare lijn eronder maakt hem makkelijker aan te wijzen. Geselecteerd staat er een
  * stippelkader omheen, met de greepjes erop (zie `Handles`). De markeerstift is doorzichtig; het is
- * één lijn, dus waar hij over zichzelf heen gaat, wordt hij niet donkerder (ook niet in de PDF).
+ * één lijn, dus waar hij over zichzelf heen gaat, wordt hij niet donkerder (ook niet in de PDF). Is
+ * hij met een stylus getekend, dan is het een gevulde vorm met wisselende dikte (zie `penOutline`).
  */
 function PenShape({
   annotation,
@@ -966,8 +998,14 @@ function PenShape({
   selected: boolean;
   attributes: Attributes;
 }) {
-  const path = penPath(annotation.points, toScreen);
-  const width = annotation.strokeWidth * scale;
+  const { points, strokeWidth } = annotation;
+  const path = useMemo(() => penPath(points, toScreen), [points, toScreen]);
+  // Met druk een gevulde vorm. Onthouden, want bij een pagina vol handschrift is dit veel rekenwerk.
+  const filled = useMemo(
+    () => (hasPressure(points) ? outlinePath(penOutline(points, strokeWidth), toScreen) : null),
+    [points, strokeWidth, toScreen],
+  );
+  const width = strokeWidth * scale;
   let frame = null;
   if (selected) {
     const { x0, y0, x1, y1 } = penFrame(annotation, toScreen, scale);
@@ -991,21 +1029,25 @@ function PenShape({
         d={path}
         fill="none"
         stroke="transparent"
-        stroke-width={Math.max(width, 14)}
+        stroke-width={Math.max(widestWidth(points, strokeWidth) * scale, 14)}
         stroke-linecap="round"
         stroke-linejoin="round"
         pointer-events="stroke"
       />
-      <path
-        d={path}
-        fill="none"
-        stroke={annotation.color}
-        stroke-opacity={annotation.kind === 'marker' ? HIGHLIGHT_OPACITY : undefined}
-        stroke-width={width}
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        pointer-events="none"
-      />
+      {filled !== null ? (
+        <path d={filled} fill={annotation.color} pointer-events="none" />
+      ) : (
+        <path
+          d={path}
+          fill="none"
+          stroke={annotation.color}
+          stroke-opacity={annotation.kind === 'marker' ? HIGHLIGHT_OPACITY : undefined}
+          stroke-width={width}
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          pointer-events="none"
+        />
+      )}
       {frame}
     </g>
   );

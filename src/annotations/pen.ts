@@ -14,6 +14,16 @@ import { fromDisplay, toDisplay, type Point, type Rect, type Size } from './geom
  */
 export const PEN_TOLERANCE = 0.3;
 
+/** Een punt van een streep; met een stylus ook hoe hard je drukte (0 tot 1, zie `pressure`). */
+export type PenPoint = Point & { pressure?: number };
+
+/**
+ * Hoe zwaar een verschil in druk telt bij het vereenvoudigen: zoveel punten (halve dikte) scheelt
+ * het bij de dikste pen (6 punten, van 30 tot 170 %). Zo blijft ook een punt staan waar alleen de
+ * dikte verandert.
+ */
+const PRESSURE_WEIGHT = (6 * 1.4) / 2;
+
 /** Het kleinste vak dat alle punten omvat. */
 export function penBounds(points: readonly Point[]): Rect {
   let x0 = Infinity;
@@ -38,14 +48,22 @@ export function clampPoint({ x, y }: Point, page: Size): Point {
   };
 }
 
-/** De afstand van punt `p` tot het lijnstuk van `a` naar `b`. */
-function distanceToSegment(p: Point, a: Point, b: Point): number {
+/**
+ * De afstand van punt `p` tot het lijnstuk van `a` naar `b`. Met druk telt ook hoeveel de dikte daar
+ * scheelt met een lijn die gelijkmatig van `a` naar `b` verloopt.
+ */
+function distanceToSegment(p: PenPoint, a: PenPoint, b: PenPoint): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const length = dx * dx + dy * dy;
   const t =
     length === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length));
-  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+  const distance = Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+  if (p.pressure === undefined || a.pressure === undefined || b.pressure === undefined) {
+    return distance;
+  }
+  const expected = a.pressure + t * (b.pressure - a.pressure);
+  return Math.max(distance, PRESSURE_WEIGHT * Math.abs(p.pressure - expected));
 }
 
 /**
@@ -57,7 +75,7 @@ function distanceToSegment(p: Point, a: Point, b: Point): number {
  * knik af tot halverwege de stukken ernaast: zonder die buren zijn die stukken lang, en wordt een
  * scherpe hoek een ruime bocht. Met de buren blijft de bocht zo krap als tijdens het tekenen.
  */
-export function simplify(points: readonly Point[], tolerance = PEN_TOLERANCE): Point[] {
+export function simplify(points: readonly PenPoint[], tolerance = PEN_TOLERANCE): PenPoint[] {
   if (points.length <= 2) return [...points];
   const corners = new Array<boolean>(points.length).fill(false);
   corners[0] = true;
@@ -89,25 +107,26 @@ export function simplify(points: readonly Point[], tolerance = PEN_TOLERANCE): P
 }
 
 /** Eén stuk van de lijn: een kubische bocht met twee stuurpunten naar `to`. */
-export type CurveSegment = { c1: Point; c2: Point; to: Point };
-export type Curve = { start: Point; segments: CurveSegment[] };
+export type CurveSegment = { c1: PenPoint; c2: PenPoint; to: PenPoint };
+export type Curve = { start: PenPoint; segments: CurveSegment[] };
 
-const between = (a: Point, b: Point, t: number): Point => ({
-  x: a.x + (b.x - a.x) * t,
-  y: a.y + (b.y - a.y) * t,
-});
+const between = (a: PenPoint, b: PenPoint, t: number): PenPoint => {
+  const point = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+  if (a.pressure === undefined || b.pressure === undefined) return point;
+  return { ...point, pressure: a.pressure + (b.pressure - a.pressure) * t };
+};
 
 /**
  * De vloeiende lijn door de punten van een streep: van het midden van het ene lijnstuk naar het
  * midden van het volgende, met het punt ertussen als stuurpunt; het eerste en laatste stuk lopen
  * tot het begin- en eindpunt zelf. Elk stuk is als kubische bocht geschreven (een kwadratische
  * bocht met stuurpunt q heeft stuurpunten op 2/3 van begin en eind naar q). Zo tekenen SVG en PDF
- * precies dezelfde lijn: PDF kent geen kwadratische bocht.
+ * precies dezelfde lijn: PDF kent geen kwadratische bocht. De druk verloopt op dezelfde manier mee.
  */
-export function penCurve(points: readonly Point[]): Curve {
+export function penCurve(points: readonly PenPoint[]): Curve {
   const start = points[0] ?? { x: 0, y: 0 };
   const segments: CurveSegment[] = [];
-  const straight = (from: Point, to: Point) => segments.push({ c1: from, c2: to, to });
+  const straight = (from: PenPoint, to: PenPoint) => segments.push({ c1: from, c2: to, to });
   if (points.length <= 2) {
     straight(start, points[1] ?? start);
     return { start, segments };
@@ -168,12 +187,12 @@ export function penHandles(points: readonly Point[], base: Size, extra: Rotation
  * (met de extra draaiing) en het resultaat terug naar de basisstand.
  */
 export function resizeStroke(
-  points: readonly Point[],
+  points: readonly PenPoint[],
   handle: Handle,
   delta: Point,
   base: Size,
   extra: Rotation,
-): Point[] {
+): PenPoint[] {
   const box = shownBounds(points, base, extra);
   /** Per richting: het vaste punt en de factor; `null` als dit greepje die richting niet verandert. */
   const axis = (low: boolean, high: boolean, start: number, size: number, move: number) => {
@@ -199,9 +218,11 @@ export function resizeStroke(
   }
   return points.map((point) => {
     const shown = toDisplay(base, extra, point);
-    return fromDisplay(base, extra, {
+    const to = fromDisplay(base, extra, {
       x: x ? x.fixed + (shown.x - x.fixed) * fx : shown.x,
       y: y ? y.fixed + (shown.y - y.fixed) * fy : shown.y,
     });
+    // De druk blijft: de dikte verandert niet mee.
+    return { ...point, ...to };
   });
 }
