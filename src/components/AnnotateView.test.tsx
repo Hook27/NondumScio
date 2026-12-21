@@ -1292,14 +1292,13 @@ describe('Bewerken: vrije pen', () => {
     expect(ends(1)[0]).toEqual([0, 0]);
   });
 
-  it('geselecteerd: een stippelkader, geen greepjes; verschuiven en verwijderen zoals elke annotatie', async () => {
+  it('geselecteerd: een stippelkader; verschuiven en verwijderen zoals elke annotatie', async () => {
     await setup(1);
     press('p');
     draw(zigzag);
     // Net getekend is hij geselecteerd.
     expect(shapes()[0]!.getAttribute('aria-pressed')).toBe('true');
     expect(shapes()[0]!.querySelector('.annotate-shape__outline')).toBeTruthy();
-    expect(document.querySelector('[data-handle]')).toBeNull();
 
     // Met Selecteren de streep oppakken (de brede, onzichtbare lijn) en verslepen.
     press('v');
@@ -1317,6 +1316,116 @@ describe('Bewerken: vrije pen', () => {
     expect(ends()[0]).toEqual([110, 110]);
     fireEvent.keyDown(shapes()[0]!, { key: 'Delete' });
     expect(shapes()).toHaveLength(0);
+  });
+
+  /** Het greepje met deze naam, en zijn midden. */
+  const handle = (name: string) =>
+    document.querySelector<SVGRectElement>(`[data-handle="${name}"]`)!;
+  const middle = (element: Element) => {
+    const [x, y, width, height] = ['x', 'y', 'width', 'height'].map((key) =>
+      Number(element.getAttribute(key)),
+    );
+    return [x! + width! / 2, y! + height! / 2];
+  };
+  /** Een greepje over (dx, dy) beeldpunten verslepen. */
+  function pull(name: string, dx: number, dy: number) {
+    const [x, y] = middle(handle(name));
+    fireEvent.pointerDown(handle(name), { ...init, clientX: x, clientY: y });
+    fireEvent.pointerMove(overlay(), { ...init, clientX: x! + dx, clientY: y! + dy });
+    fireEvent.pointerUp(overlay(), { ...init, clientX: x! + dx, clientY: y! + dy });
+  }
+
+  it('geselecteerd: acht greepjes op het stippelkader, zoals bij een vak', async () => {
+    await setup(1);
+    press('p');
+    draw(zigzag);
+    const grips = [...document.querySelectorAll('[data-handle]')];
+    expect(grips.map((grip) => grip.getAttribute('data-handle'))).toEqual([
+      'nw',
+      'n',
+      'ne',
+      'e',
+      'se',
+      's',
+      'sw',
+      'w',
+    ]);
+    for (const grip of grips) {
+      expect(grip.classList.contains(`handle--${grip.getAttribute('data-handle')}`)).toBe(true);
+    }
+    // Op de hoeken en zijden van het kader: de streep (100–200, 100–180) met 3 + 1 eromheen.
+    const frame = shapes()[0]!.querySelector('.annotate-shape__outline')!;
+    expect(['x', 'y', 'width', 'height'].map((key) => Number(frame.getAttribute(key)))).toEqual([
+      96, 96, 108, 88,
+    ]);
+    expect(middle(handle('nw'))).toEqual([96, 96]);
+    expect(middle(handle('e'))).toEqual([204, 140]);
+    expect(middle(handle('se'))).toEqual([204, 184]);
+  });
+
+  it('een hoekgreepje vergroot naar verhouding, in één stap om ongedaan te maken', async () => {
+    await setup(1);
+    press('p');
+    draw(zigzag);
+    // 50 naar rechts (×1,5) en 10 omlaag (×1,125): de grootste verandering telt, alles ×1,5.
+    pull('se', 50, 10);
+    expect(ends()).toEqual([
+      [100, 100],
+      [250, 220],
+    ]);
+    expect(Number(line().getAttribute('stroke-width'))).toBe(2);
+    fireEvent.click(button(nl.pages.undo));
+    expect(ends()).toEqual([
+      [100, 100],
+      [200, 180],
+    ]);
+    fireEvent.click(button(nl.pages.undo));
+    expect(shapes()).toHaveLength(0);
+  });
+
+  it('een zijgreepje rekt in één richting; de dikte blijft gelijk', async () => {
+    await setup(1);
+    press('p');
+    draw(zigzag);
+    fireEvent.change(screen.getByLabelText(nl.edit.strokeWidth), { target: { value: '6' } });
+    pull('e', 30, 25);
+    expect(ends()).toEqual([
+      [100, 100],
+      [230, 180],
+    ]);
+    pull('n', 5, -20);
+    expect(ends()).toEqual([
+      [100, 80],
+      [230, 180],
+    ]);
+    expect(Number(line().getAttribute('stroke-width'))).toBe(6);
+  });
+
+  it('een rechte streep heeft geen greepjes boven en onder', async () => {
+    await setup(1);
+    press('p');
+    draw([
+      [100, 300],
+      [200, 301],
+      [300, 300],
+    ]);
+    expect(
+      [...document.querySelectorAll('[data-handle]')].map((grip) =>
+        grip.getAttribute('data-handle'),
+      ),
+    ).toEqual(['nw', 'ne', 'e', 'se', 'sw', 'w']);
+  });
+
+  it('heel klein gemaakt blijft hij zoals hij was', async () => {
+    await setup(1);
+    press('p');
+    draw(zigzag);
+    pull('se', -98, -78);
+    expect(shapes()).toHaveLength(1);
+    expect(ends()).toEqual([
+      [100, 100],
+      [200, 180],
+    ]);
   });
 
   it('kleur en dikte: rood als standaard, en achteraf aan te passen', async () => {

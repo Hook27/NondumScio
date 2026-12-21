@@ -1,4 +1,6 @@
-import type { Point, Rect, Size } from './geometry';
+import { HANDLES, type Handle } from '../lib/handles';
+import type { Rotation } from '../pages/plan';
+import { fromDisplay, toDisplay, type Point, type Rect, type Size } from './geometry';
 
 /**
  * Rekenwerk voor de pen: een streep uit de vrije hand is een rij punten (in punten, in de
@@ -129,4 +131,77 @@ export function penPath(points: readonly Point[], map: (point: Point) => Point =
   return [`M${p(start)}`, ...segments.map(({ c1, c2, to }) => `C${p(c1)} ${p(c2)} ${p(to)}`)].join(
     '',
   );
+}
+
+/* Vergroten en verkleinen met de greepjes */
+
+/**
+ * Een streep die in een richting minder dan 4 punten beslaat (zoals `MIN_DRAW`), is in die richting
+ * (vrijwel) recht: daarin valt niets te rekken.
+ */
+export const STRAIGHT = 4;
+
+/** De omvang van de streep zoals je hem op het scherm ziet (in punten, met de extra draaiing). */
+function shownBounds(points: readonly Point[], base: Size, extra: Rotation): Rect {
+  return penBounds(points.map((point) => toDisplay(base, extra, point)));
+}
+
+/**
+ * De greepjes van een streep: dezelfde acht als bij een vak, behalve de zijgreepjes in een richting
+ * waarin hij recht is (zie `STRAIGHT`), want daar valt niets te rekken. Genoemd naar het scherm.
+ */
+export function penHandles(points: readonly Point[], base: Size, extra: Rotation): Handle[] {
+  const { width, height } = shownBounds(points, base, extra);
+  return HANDLES.filter(
+    (handle) =>
+      !((handle === 'e' || handle === 'w') && width < STRAIGHT) &&
+      !((handle === 'n' || handle === 's') && height < STRAIGHT),
+  );
+}
+
+/**
+ * De punten van een streep, met één greepje `delta` verschoven (in punten, zoals op het scherm).
+ * De overkant blijft staan en alle punten schuiven naar verhouding mee. Een zijgreepje rekt in één
+ * richting; een hoekgreepje houdt de verhouding gelijk (een handtekening trekt niet scheef): de
+ * richting die het meest verandert, bepaalt de maat. Voorbij de overkant gesleept, spiegelt de
+ * streep in die richting. Het greepje heet naar wat je ziet, dus het rekenen gaat op het scherm
+ * (met de extra draaiing) en het resultaat terug naar de basisstand.
+ */
+export function resizeStroke(
+  points: readonly Point[],
+  handle: Handle,
+  delta: Point,
+  base: Size,
+  extra: Rotation,
+): Point[] {
+  const box = shownBounds(points, base, extra);
+  /** Per richting: het vaste punt en de factor; `null` als dit greepje die richting niet verandert. */
+  const axis = (low: boolean, high: boolean, start: number, size: number, move: number) => {
+    if (!low && !high) return null;
+    if (size < STRAIGHT) return { fixed: start, factor: null };
+    // Het vaste punt is de overkant; de versleepte kant komt `move` verder te liggen.
+    return low
+      ? { fixed: start + size, factor: (size - move) / size }
+      : { fixed: start, factor: (size + move) / size };
+  };
+  const x = axis(handle.includes('w'), handle.includes('e'), box.x, box.width, delta.x);
+  const y = axis(handle.includes('n'), handle.includes('s'), box.y, box.height, delta.y);
+  let fx = x?.factor ?? 1;
+  let fy = y?.factor ?? 1;
+  if (x && y) {
+    // Een hoek: één maat voor beide richtingen, die van de grootste verandering, met per richting
+    // zijn eigen teken (spiegelen). Een rechte richting telt niet mee.
+    const candidates = [x.factor, y.factor].filter((f): f is number => f !== null);
+    const leading = candidates.reduce((a, b) => (Math.abs(b - 1) > Math.abs(a - 1) ? b : a), 1);
+    const sign = (f: number | null) => (f !== null && f < 0 ? -1 : 1);
+    fx = sign(x.factor) * Math.abs(leading);
+    fy = sign(y.factor) * Math.abs(leading);
+  }
+  return points.map((point) => {
+    const shown = toDisplay(base, extra, point);
+    return fromDisplay(base, extra, {
+      x: x ? x.fixed + (shown.x - x.fixed) * fx : shown.x,
+      y: y ? y.fixed + (shown.y - y.fixed) * fy : shown.y,
+    });
+  });
 }

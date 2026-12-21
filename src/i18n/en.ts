@@ -319,7 +319,7 @@ export const en: Messages = {
     countOne: '1 annotation',
     none: 'No annotations yet',
     unsupported: 'These characters cannot be drawn and become a question mark: {chars}',
-    hint: 'Choose a tool and click or drag on the page: Text places a text box (click, type, and click next to it to finish); Highlight, Rectangle and Line you draw by dragging, and with Pen you draw freehand. With Select you pick up an annotation to move it, or a corner to resize it; Delete removes it and the arrow keys nudge it (in larger steps with Shift). Double-click text to edit it. Change color, font size and thickness next to the tools. Annotations are drawn into the page itself when you download; the original stays as it is. They belong to their page: rotate or move it in Pages and they go with it.',
+    hint: 'Choose a tool and click or drag on the page: Text places a text box (click, type, and click next to it to finish); Highlight, Rectangle and Line you draw by dragging, and with Pen you draw freehand. With Select you pick up an annotation to move it, or a corner to resize it (a pen drawing then keeps its proportions; the sides stretch it one way); Delete removes it and the arrow keys nudge it (in larger steps with Shift). Double-click text to edit it. Change color, font size and thickness next to the tools. Annotations are drawn into the page itself when you download; the original stays as it is. They belong to their page: rotate or move it in Pages and they go with it.',
     shortcuts:
       'Shortcuts: V select, T text, H highlight, R rectangle, L line, P pen, Escape back to select, + − zoom, 0 = fit.',
     suffix: 'edited',
