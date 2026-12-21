@@ -5,6 +5,7 @@ import {
   HIGHLIGHT_OPACITY,
   LINE_HEIGHT,
   drawableText,
+  isStroke,
   type Annotation,
   type PenAnnotation,
 } from '../annotations/model';
@@ -72,7 +73,7 @@ export async function drawAnnotations(
           color,
         });
       });
-    } else if (item.kind === 'pen') {
+    } else if (isStroke(item)) {
       drawPen(lib, page, item, up);
     } else if (item.kind === 'line') {
       page.drawLine({
@@ -109,12 +110,25 @@ export async function drawAnnotations(
 /**
  * Een streep uit de vrije hand: precies dezelfde bochten als op het scherm (zie `penCurve`), met
  * ronde hoeken en uiteinden. Rechtstreeks als PDF-opdrachten, omdat pdf-lib bij een getekende lijn
- * de hoeken niet rond kan maken.
+ * de hoeken niet rond kan maken. De markeerstift is doorzichtig (/CA, de dekking van lijnen): één
+ * lijn wordt in één keer getekend, dus waar hij over zichzelf heen gaat, wordt hij niet donkerder.
  */
 function drawPen(lib: PdfLib, page: PDFPage, item: PenAnnotation, up: (y: number) => number) {
   const { start, segments } = penCurve(item.points);
+  const opacity =
+    item.kind === 'marker'
+      ? [
+          lib.setGraphicsState(
+            page.node.newExtGState(
+              'Marker',
+              page.doc.context.obj({ Type: 'ExtGState', CA: HIGHLIGHT_OPACITY }),
+            ),
+          ),
+        ]
+      : [];
   page.pushOperators(
     lib.pushGraphicsState(),
+    ...opacity,
     lib.setStrokingColor(colorOf(lib, item.color)),
     lib.setLineWidth(item.strokeWidth),
     lib.setLineCap(lib.LineCapStyle.Round),

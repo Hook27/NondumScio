@@ -29,6 +29,7 @@ const PATHS = {
   highlighter: ['M9 20H4v-4L14 6l4 4-9 10z', 'M12 8l4 4'],
   rectangle: ['M4 6h16v12H4z'],
   lineTool: ['M5 19L19 5'],
+  markerTool: ['M10 14H7v-3l8-8 3 3-8 8z', 'M13 5l3 3', 'M4 20c3-2 5 1 8 0s5-2 8 0'],
   penTool: ['M4 18c2-4 4-9 6-9s1 8 3 8 3-7 5-7 2 3 2 3'],
   zoomIn: [
     'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z',

@@ -52,7 +52,14 @@ async function strokesOf(bytes: Uint8Array, pageNumber = 1) {
   const { fnArray, argsArray } = await page.getOperatorList();
   const { OPS } = pdfjs;
   const found = [];
-  let state = { matrix: [1, 0, 0, 1, 0, 0] as Matrix, color: '', width: 1, cap: 0, join: 0 };
+  let state = {
+    matrix: [1, 0, 0, 1, 0, 0] as Matrix,
+    color: '',
+    width: 1,
+    cap: 0,
+    join: 0,
+    opacity: 1,
+  };
   const stack: (typeof state)[] = [];
   for (let i = 0; i < fnArray.length; i++) {
     const fn = fnArray[i];
@@ -62,7 +69,11 @@ async function strokesOf(bytes: Uint8Array, pageNumber = 1) {
     else if (fn === OPS.transform) state.matrix = multiply(args as Matrix, state.matrix);
     else if (fn === OPS.setStrokeRGBColor) state.color = args[0] as string;
     else if (fn === OPS.setLineWidth) state.width = args[0] as number;
-    else if (fn === OPS.setLineCap) state.cap = args[0] as number;
+    else if (fn === OPS.setGState) {
+      for (const [key, value] of args[0] as [string, number][]) {
+        if (key === 'CA') state.opacity = value;
+      }
+    } else if (fn === OPS.setLineCap) state.cap = args[0] as number;
     else if (fn === OPS.setLineJoin) state.join = args[0] as number;
     else if (fn === OPS.constructPath && args[0] === OPS.stroke) {
       const [data] = args[1] as [ArrayLike<number>];
@@ -84,6 +95,7 @@ async function strokesOf(bytes: Uint8Array, pageNumber = 1) {
       found.push({
         color: state.color,
         width: state.width,
+        opacity: state.opacity,
         cap: state.cap,
         join: state.join,
         kinds,
@@ -153,5 +165,30 @@ describe('een streep van de pen in de PDF', () => {
     const [line] = await strokesOf(bytes);
     expect(line!.kinds).toEqual(['move', 'curve']);
     expectBox(line!.box, { x: 10, y: 20, width: 60, height: 40 });
+  });
+
+  it('van de markeerstift is hij breed en doorzichtig; de pen erna is weer dekkend', async () => {
+    const pages = initialPages(1);
+    const key = pages[0]!.key;
+    const bytes = await buildPdf(new Map([[0, await makeSource([0])]]), pages, {
+      annotations: [
+        stroke(key, V, {
+          kind: 'marker',
+          color: '#ffd60a',
+          strokeWidth: 12,
+        } as Partial<Annotation>),
+        stroke(key, V, { id: 2 }),
+        stroke(key, V, { id: 3, kind: 'marker', strokeWidth: 24 } as Partial<Annotation>),
+      ],
+    });
+    const lines = await strokesOf(bytes);
+    // Elke streep is één lijn: zo wordt hij in één keer gekleurd, ook waar hij zichzelf kruist.
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatchObject({ color: '#ffd60a', width: 12, cap: 1, join: 1 });
+    expect(lines[0]!.opacity).toBeCloseTo(0.4, 5);
+    expect(lines[1]).toMatchObject({ color: '#2c56c9', width: 5, opacity: 1 });
+    expect(lines[2]!.width).toBe(24);
+    expect(lines[2]!.opacity).toBeCloseTo(0.4, 5);
+    expectBox(lines[0]!.box, { x: 100, y: 100, width: 100, height: 200 / 3 });
   });
 });

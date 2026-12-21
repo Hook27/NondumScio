@@ -790,28 +790,73 @@ test.describe('annotaties: vrije pen', () => {
     expect(distance(below!, BACKGROUND)).toBeLessThan(20);
   });
 
-  test('op een telefoon teken je met een vinger: de pagina blijft staan en de streep volgt', async ({
+  test('de markeerstift kleurt gelijkmatig in de PDF; twee strepen over elkaar worden donkerder', async ({
     page,
     isMobile,
   }) => {
-    test.skip(!isMobile, 'Alleen voor de telefoonindeling');
+    test.skip(isMobile, 'Precies slepen op de pagina: desktop');
     await openEdit(page);
-    await page.keyboard.press('p');
-    await pages(page).first().scrollIntoViewIfNeeded();
-    const box = (await pages(page).first().boundingBox())!;
-    const y = Math.min(box.y + 120, page.viewportSize()!.height - 150);
-    await touchDrag(page, { x: box.x + 60, y }, { x: box.x + 220, y: y + 60 });
-    await expect(annotations(page)).toHaveCount(1);
-    await expect(annotations(page).first()).toHaveAccessibleName(nl.edit.penOf);
-    // Had de vinger de pagina laten scrollen, dan stond de pagina nu elders en was de streep korter.
-    // (Het scrollgetal zelf kan wel veranderen: boven de pagina verschijnt de knop Verwijderen, en
-    // de browser houdt de pagina dan op zijn plek.)
-    const after = (await pages(page).first().boundingBox())!;
-    expect(Math.abs(after.y - box.y)).toBeLessThan(2);
-    const stroke = (await annotations(page).first().locator('path').nth(1).boundingBox())!;
-    expect(stroke.width).toBeGreaterThan(150);
-    expect(stroke.height).toBeGreaterThan(50);
+    await chooseTool(page, nl.edit.marker);
+    // Een streep die op (200, 300) over zichzelf heen gaat, en een tweede die hem kruist op (130, 300).
+    await scribble(page, [
+      [100, 300],
+      [300, 300],
+      [300, 380],
+      [200, 380],
+      [200, 220],
+    ]);
+    await scribble(page, [
+      [130, 240],
+      [130, 360],
+    ]);
+    await expect(annotations(page)).toHaveCount(2);
+    await expect(annotations(page).first()).toHaveAccessibleName(nl.edit.markerOf);
+
+    const png = await renderToPng(page, await download(page));
+    const seen = await probe(page, png, {
+      points: [
+        [165, 300], // één keer gekleurd
+        [200, 300], // de streep over zichzelf heen
+        [130, 300], // twee strepen over elkaar
+        [165, 330], // ernaast: leeg
+      ],
+    });
+    const [once, self, twice, beside] = seen.colors as number[][];
+    // Geel over lichtblauw: licht, maar met veel minder blauw.
+    expect(once![0]!).toBeGreaterThan(200);
+    expect(once![2]!).toBeLessThan(190);
+    expect(distance(self!, once!)).toBeLessThan(6);
+    expect(twice![2]!).toBeLessThan(once![2]! - 30);
+    expect(distance(beside!, BACKGROUND)).toBeLessThan(20);
   });
+
+  for (const [key, name] of [
+    ['p', nl.edit.penOf],
+    ['m', nl.edit.markerOf],
+  ] as const) {
+    test(`op een telefoon teken je met een vinger (${name}): de pagina blijft staan en de streep volgt`, async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(!isMobile, 'Alleen voor de telefoonindeling');
+      await openEdit(page);
+      await page.keyboard.press(key);
+      await pages(page).first().scrollIntoViewIfNeeded();
+      const box = (await pages(page).first().boundingBox())!;
+      const y = Math.min(box.y + 120, page.viewportSize()!.height - 150);
+      await touchDrag(page, { x: box.x + 60, y }, { x: box.x + 220, y: y + 60 });
+      await expect(annotations(page)).toHaveCount(1);
+      await expect(annotations(page).first()).toHaveAccessibleName(name);
+      // Had de vinger de pagina laten scrollen, dan stond de pagina nu elders en was de streep korter.
+      // (Het scrollgetal zelf kan wel veranderen: boven de pagina verschijnt de knop Verwijderen, en
+      // de browser houdt de pagina dan op zijn plek.)
+      const after = (await pages(page).first().boundingBox())!;
+      expect(Math.abs(after.y - box.y)).toBeLessThan(2);
+      const stroke = (await annotations(page).first().locator('path').nth(1).boundingBox())!;
+      expect(stroke.width).toBeGreaterThan(150);
+      expect(stroke.height).toBeGreaterThan(50);
+    });
+  }
 });
 
 test.describe('annotaties: op een telefoon en toegankelijkheid', () => {
@@ -883,7 +928,9 @@ test.describe('annotaties: op een telefoon en toegankelijkheid', () => {
           .first()
           .evaluate((element) => element.scrollIntoView({ block: 'center' }));
         await drag(page, [100, 470], [300, 520]);
-        await expect(annotations(page)).toHaveCount(5);
+        await page.keyboard.press('m');
+        await drag(page, [100, 370], [300, 330]);
+        await expect(annotations(page)).toHaveCount(6);
       }
       await page.getByRole('button', { name: nl.info }).click();
       const result = await new AxeBuilder({ page })

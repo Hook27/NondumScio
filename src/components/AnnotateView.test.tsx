@@ -198,6 +198,7 @@ describe('Bewerken: annoteren', () => {
       ['r', nl.edit.rect],
       ['l', nl.edit.line],
       ['p', nl.edit.pen],
+      ['m', nl.edit.marker],
     ] as const) {
       press(key);
       expect(button(name).getAttribute('aria-pressed'), name).toBe('true');
@@ -1465,11 +1466,85 @@ describe('Bewerken: vrije pen', () => {
     expect(end![1]).toBeCloseTo(180 * scale, 1);
   });
 
-  it('Enter op de pagina plaatst met de pen niets: vrij tekenen gaat met een beweging', async () => {
+  it('Enter op de pagina plaatst met pen of markeerstift niets: vrij tekenen gaat met een beweging', async () => {
     await setup(1);
+    for (const key of ['p', 'm']) {
+      press(key);
+      fireEvent.keyDown(pageNr(1), { key: 'Enter' });
+      expect(shapes(), key).toHaveLength(0);
+    }
+  });
+
+  it('de markeerstift tekent geel, breed en doorzichtig, met de greepjes van de pen', async () => {
+    await setup(1);
+    fireEvent.click(button(nl.edit.marker));
+    expect(overlay().classList.contains('annotate-overlay--marker')).toBe(true);
+    expect(button(nl.edit.colors.yellow).getAttribute('aria-pressed')).toBe('true');
+    draw(zigzag);
+    expect(within(pageNr(1)).getByRole('button', { name: nl.edit.markerOf })).toBeTruthy();
+    expect(line().getAttribute('stroke')).toBe('#ffd60a');
+    expect(line().getAttribute('stroke-opacity')).toBe('0.4');
+    expect(line().getAttribute('stroke-width')).toBe('12');
+    expect(curves()).toBe(3);
+    expect(document.querySelectorAll('[data-handle]')).toHaveLength(8);
+    pull('se', 50, 10);
+    expect(ends()).toEqual([
+      [100, 100],
+      [250, 220],
+    ]);
+    // Een streep van de pen is dekkend.
     press('p');
-    fireEvent.keyDown(pageNr(1), { key: 'Enter' });
+    draw([
+      [300, 300],
+      [340, 360],
+      [380, 310],
+    ]);
+    expect(line(1).getAttribute('stroke-opacity')).toBeNull();
+    const options = await download();
+    expect(options.annotations!.map((a) => a.kind)).toEqual(['marker', 'pen']);
+  });
+
+  it('een klik met de markeerstift tekent niets, en een bijna rechte streep wordt recht', async () => {
+    await setup(1);
+    press('m');
+    draw([[100, 100]]);
     expect(shapes()).toHaveLength(0);
+    draw([
+      [-20, 100],
+      [140, 100.1],
+      [180, 99.9],
+      [220, 100],
+    ]);
+    // Begonnen buiten de pagina: op de rand. Verder alleen begin en eind.
+    expect(ends()).toEqual([
+      [0, 100],
+      [220, 100],
+    ]);
+    expect(curves()).toBe(1);
+  });
+
+  it('de markeerstift heeft zijn eigen diktes, los van die van de pen', async () => {
+    await setup(1);
+    const field = () => screen.getByLabelText(nl.edit.strokeWidth) as HTMLSelectElement;
+    const choices = () => [...field().options].map((option) => Number(option.value));
+    press('m');
+    expect(choices()).toEqual([8, 12, 16, 24]);
+    expect(field().value).toBe('12');
+    fireEvent.change(field(), { target: { value: '24' } });
+    press('p');
+    expect(choices()).toEqual([1, 2, 4, 6]);
+    expect(field().value).toBe('2');
+    fireEvent.change(field(), { target: { value: '6' } });
+    press('m');
+    expect(field().value).toBe('24');
+    draw(zigzag);
+    expect(line().getAttribute('stroke-width')).toBe('24');
+    // Achteraf aan te passen, en de volgende krijgt dezelfde dikte.
+    fireEvent.change(field(), { target: { value: '8' } });
+    expect(line().getAttribute('stroke-width')).toBe('8');
+    fireEvent.click(button(nl.edit.select));
+    fireEvent.click(button(nl.edit.marker));
+    expect(field().value).toBe('8');
   });
 
   it('gaat mee in de download, met de punten op de pagina', async () => {
@@ -1485,12 +1560,17 @@ describe('Bewerken: vrije pen', () => {
 
   it('bij Redigeren staat een streep er alleen: zichtbaar, niet te pakken', async () => {
     const { switchTo } = await setup(1);
-    press('p');
-    draw(zigzag);
+    for (const key of ['p', 'm']) {
+      press(key);
+      draw(zigzag);
+    }
     await switchTo('redact');
     expect(shapes()).toHaveLength(0);
-    const inert = document.querySelector('[data-inert]')!;
-    expect(inert.classList.contains('annotate-shape--pen')).toBe(true);
-    expect(inert.getAttribute('aria-hidden')).toBe('true');
+    const inert = [...document.querySelectorAll('[data-inert]')];
+    expect(inert.map((shape) => shape.getAttribute('class'))).toEqual([
+      'annotate-shape annotate-shape--pen',
+      'annotate-shape annotate-shape--marker',
+    ]);
+    for (const shape of inert) expect(shape.getAttribute('aria-hidden')).toBe('true');
   });
 });

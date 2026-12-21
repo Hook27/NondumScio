@@ -3967,6 +3967,7 @@ rect.handle {
 .annotate-overlay--rect,
 .annotate-overlay--line,
 .annotate-overlay--pen,
+.annotate-overlay--marker,
 .annotate-overlay--redact {
   touch-action: none;
 }
@@ -3978,7 +3979,8 @@ rect.handle {
 .annotate-overlay--highlight,
 .annotate-overlay--rect,
 .annotate-overlay--line,
-.annotate-overlay--pen {
+.annotate-overlay--pen,
+.annotate-overlay--marker {
   cursor: crosshair;
 }
 
@@ -4013,6 +4015,7 @@ rect.handle {
 .annotate-overlay--rect .annotate-shape,
 .annotate-overlay--line .annotate-shape,
 .annotate-overlay--pen .annotate-shape,
+.annotate-overlay--marker .annotate-shape,
 .annotate-overlay--text .annotate-shape:not(.annotate-shape--text) {
   pointer-events: none;
 }

@@ -301,6 +301,7 @@ export const nl = {
     rect: 'Rechthoek',
     line: 'Lijn',
     pen: 'Pen',
+    marker: 'Markeerstift',
     options: 'Opties',
     color: 'Kleur',
     colors: {
@@ -323,14 +324,16 @@ export const nl = {
     rectOf: 'Rechthoek',
     lineOf: 'Lijn',
     penOf: 'Pentekening',
-    pageHelp: 'Met een gereedschap gekozen (behalve Pen) plaatst Enter hier een annotatie.',
+    markerOf: 'Streep van de markeerstift',
+    pageHelp:
+      'Met een gereedschap gekozen (behalve Pen en Markeerstift) plaatst Enter hier een annotatie.',
     count: '{n} annotaties',
     countOne: '1 annotatie',
     none: 'Nog geen annotaties',
     unsupported: 'Deze tekens kunnen niet worden getekend en worden een vraagteken: {chars}',
-    hint: 'Kies een gereedschap en klik of sleep op de pagina: Tekst plaatst een tekstvak (klik, typ, en klik ernaast om af te sluiten), Markeren, Rechthoek en Lijn teken je door te slepen, en met Pen teken je uit de vrije hand. Met Selecteren pak je een annotatie op om hem te verplaatsen, of een hoekpunt om de grootte te wijzigen (bij een pentekening blijft de verhouding dan gelijk; de zijkanten rekken in één richting); Delete verwijdert hem en met de pijltjestoetsen schuif je (met Shift in grotere stappen). Dubbelklik op tekst om hem aan te passen. Kleur, lettergrootte en dikte pas je rechts van de gereedschappen aan. Annotaties worden bij het downloaden in de pagina zelf getekend; het origineel blijft zoals het is. Ze horen bij hun pagina: draai of verplaats je die bij Pagina’s, dan gaan ze mee.',
+    hint: 'Kies een gereedschap en klik of sleep op de pagina: Tekst plaatst een tekstvak (klik, typ, en klik ernaast om af te sluiten), Markeren, Rechthoek en Lijn teken je door te slepen, en met Pen en Markeerstift teken je uit de vrije hand (de markeerstift is breed en doorzichtig). Met Selecteren pak je een annotatie op om hem te verplaatsen, of een hoekpunt om de grootte te wijzigen (bij een streep van Pen of Markeerstift blijft de verhouding dan gelijk; de zijkanten rekken in één richting); Delete verwijdert hem en met de pijltjestoetsen schuif je (met Shift in grotere stappen). Dubbelklik op tekst om hem aan te passen. Kleur, lettergrootte en dikte pas je rechts van de gereedschappen aan. Annotaties worden bij het downloaden in de pagina zelf getekend; het origineel blijft zoals het is. Ze horen bij hun pagina: draai of verplaats je die bij Pagina’s, dan gaan ze mee.',
     shortcuts:
-      'Sneltoetsen: V selecteren, T tekst, H markeren, R rechthoek, L lijn, P pen, Escape terug naar selecteren, + − zoomen, 0 = passend.',
+      'Sneltoetsen: V selecteren, T tekst, H markeren, R rechthoek, L lijn, P pen, M markeerstift, Escape terug naar selecteren, + − zoomen, 0 = passend.',
     suffix: 'bewerkt',
     watermark: {
       title: 'Watermerk',
