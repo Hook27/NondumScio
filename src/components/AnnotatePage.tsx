@@ -55,6 +55,13 @@ export type AnnotateController = {
   selectedId: number | null;
   editingId: number | null;
   newId: () => number;
+  /**
+   * Vraagt of deze aanwijzer (vinger, muis of pen) nu iets mag doen: er tekent of sleept er maar één
+   * tegelijk, over alle pagina's heen. `false` als er al een ander bezig is.
+   */
+  grab: (pointerId: number) => boolean;
+  /** Deze aanwijzer is klaar; de volgende mag weer. */
+  release: (pointerId: number) => void;
   /** Een nieuwe annotatie met de gekozen kleur, lettergrootte en dikte, op een plek. */
   create: (tool: Exclude<Tool, 'select'>, page: number, from: Point, to?: Point) => Annotation;
   setDraft: (annotation: Annotation | null) => void;
@@ -158,6 +165,21 @@ export const AnnotatePage = memo(function AnnotatePage({
     handle?: string;
     moved: boolean;
   } | null>(null);
+  // De aanwijzer die op deze pagina bezig is. Andere vingers tellen niet mee, anders springt een
+  // streep heen en weer tussen de vingers en maakt de eerste die optilt de tekening af.
+  const pointer = useRef<number | null>(null);
+  const letGo = () => {
+    if (pointer.current !== null) controller.release(pointer.current);
+    pointer.current = null;
+  };
+  // Verdwijnt de pagina onder je vinger (weggehaald), dan mag een andere pagina verder.
+  const { release } = controller;
+  useEffect(
+    () => () => {
+      if (pointer.current !== null) release(pointer.current);
+    },
+    [release],
+  );
   // De treffer waarop de aanwijzer neerkwam; een klik zonder slepen zet hem aan of uit.
   const candidateClick = useRef<number | null>(null);
 
@@ -278,6 +300,11 @@ export const AnnotatePage = memo(function AnnotatePage({
       }
       return;
     }
+    if (!controller.grab(event.pointerId)) {
+      event.preventDefault();
+      return;
+    }
+    pointer.current = event.pointerId;
     const target = event.target as Element;
     const handle = target.closest<SVGElement>('[data-handle]')?.dataset.handle;
     const annotationId = target.closest<SVGElement | HTMLElement>('[data-annotation]')?.dataset
@@ -328,6 +355,7 @@ export const AnnotatePage = memo(function AnnotatePage({
   };
 
   const onPointerMove = (event: PointerEvent) => {
+    if (event.pointerId !== pointer.current) return;
     const current = drag.current;
     if (!current?.original) return;
     const at = pointerAt(event);
@@ -358,6 +386,8 @@ export const AnnotatePage = memo(function AnnotatePage({
   };
 
   const onPointerUp = (event: PointerEvent) => {
+    if (event.pointerId !== pointer.current) return;
+    letGo();
     const current = drag.current;
     drag.current = null;
     overlay.current?.releasePointerCapture?.(event.pointerId);
@@ -507,7 +537,9 @@ export const AnnotatePage = memo(function AnnotatePage({
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={() => {
+        onPointerCancel={(event) => {
+          if (event.pointerId !== pointer.current) return;
+          letGo();
           drag.current = null;
           candidateClick.current = null;
           controller.setDraft(null);

@@ -112,6 +112,8 @@ const REDACT_TOOLS = [
 type StableKey =
   | 'interactive'
   | 'newId'
+  | 'grab'
+  | 'release'
   | 'create'
   | 'setDraft'
   | 'commitDraft'
@@ -243,12 +245,23 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
 
   /* Wat de pagina's mogen doen */
 
+  // De vinger, muis of pen die nu tekent of sleept; andere tellen zolang niet mee.
+  const activePointer = useRef<number | null>(null);
+
   // De functies blijven dezelfde en het geheel verandert niet bij elke muisbeweging (dan verandert
   // alleen het concept): zo hoeven pagina's waar niets aan veranderde niet opnieuw te tekenen.
   const actions = useStable<Required<Pick<AnnotateController, StableKey>>>({
     // Bij Redigeren pak je alleen redactievakken aan; de rest van de annotaties staat er alleen.
     interactive: (kind) => !redactMode || kind === 'redact',
     newId: newAnnotationId,
+    grab: (pointerId) => {
+      if (activePointer.current !== null && activePointer.current !== pointerId) return false;
+      activePointer.current = pointerId;
+      return true;
+    },
+    release: (pointerId) => {
+      if (activePointer.current === pointerId) activePointer.current = null;
+    },
     create: (kind, page, from, to = from) => {
       const id = newAnnotationId();
       if (kind === 'text') {

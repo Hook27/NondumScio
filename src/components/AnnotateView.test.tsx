@@ -782,6 +782,181 @@ describe('Bewerken en Redigeren: slepen, ook met een vinger', () => {
   });
 });
 
+describe('Bewerken en Redigeren: meer vingers tegelijk', () => {
+  const overlay = (n = 1) => pageNr(n).querySelector('svg')!;
+  /** Een vinger met zijn eigen nummer, zoals de browser ze uit elkaar houdt. */
+  const finger = (pointerId: number, n = 1) => {
+    const at = ([clientX, clientY]: number[]) => ({
+      button: 0,
+      pointerId,
+      pointerType: 'touch',
+      clientX,
+      clientY,
+    });
+    return {
+      down: (point: number[], target: Element = overlay(n)) =>
+        fireEvent.pointerDown(target, at(point)),
+      move: (point: number[]) => fireEvent.pointerMove(overlay(n), at(point)),
+      up: (point: number[]) => fireEvent.pointerUp(overlay(n), at(point)),
+      cancel: () => fireEvent.pointerCancel(overlay(n), at([0, 0])),
+    };
+  };
+  /** Alle getallen uit een vorm: het pad van een streep, of de plek en maat van een vak of lijn. */
+  const geometry = (i = 0) => {
+    const shape = shapes()[i]!;
+    const path = shape.querySelectorAll('path')[1];
+    if (path) return path.getAttribute('d');
+    const line = shape.querySelectorAll('line')[1];
+    if (line) return ['x1', 'y1', 'x2', 'y2'].map((key) => line.getAttribute(key)).join(' ');
+    const rect = shape.querySelector('rect')!;
+    return ['x', 'y', 'width', 'height'].map((key) => rect.getAttribute(key)).join(' ');
+  };
+  const first = [
+    [100, 100],
+    [130, 160],
+    [160, 110],
+    [200, 180],
+  ];
+
+  for (const [key, mode] of [
+    ['p', 'edit'],
+    ['m', 'edit'],
+    ['h', 'edit'],
+    ['r', 'edit'],
+    ['l', 'edit'],
+    ['r', 'redact'],
+  ] as const) {
+    it(`alleen de eerste vinger tekent (${mode}, ${key})`, async () => {
+      await setup(1, mode);
+      press(key);
+      // Zo hoort het: met één vinger.
+      const one = finger(5);
+      one.down(first[0]!);
+      for (const point of first.slice(1)) one.move(point);
+      one.up(first[3]!);
+      const expected = geometry();
+      fireEvent.click(button(nl.pages.undo));
+      expect(shapes()).toHaveLength(0);
+
+      // Dezelfde beweging, met er drie vingers doorheen die neerkomen, bewegen en optillen.
+      const [two, three] = [finger(6), finger(7)];
+      one.down(first[0]!);
+      one.move(first[1]!);
+      two.down([400, 400]);
+      two.move([420, 500]);
+      one.move(first[2]!);
+      three.down([300, 600]);
+      two.move([450, 420]);
+      two.up([450, 420]);
+      expect(shapes()).toHaveLength(1);
+      three.move([310, 700]);
+      one.move(first[3]!);
+      three.cancel();
+      one.up(first[3]!);
+      expect(shapes()).toHaveLength(1);
+      expect(geometry()).toBe(expected);
+      // Eén tekening, dus één stap om ongedaan te maken.
+      fireEvent.click(button(nl.pages.undo));
+      expect(shapes()).toHaveLength(0);
+      expect(button(nl.pages.undo).disabled).toBe(true);
+    });
+  }
+
+  it('een tweede vinger stoort het verslepen en vergroten ook niet', async () => {
+    await setup(1);
+    press('r');
+    fireEvent.keyDown(pageNr(1), { key: 'Enter' });
+    press('v');
+    const [x, y, width, height] = geometry()!.split(' ').map(Number) as [
+      number,
+      number,
+      number,
+      number,
+    ];
+    const [one, two] = [finger(5), finger(6)];
+    // Verslepen: de tweede vinger komt naast het vak neer (dat zou het vak anders loslaten).
+    one.down([x + 20, y + 10], shapes()[0]!.querySelector('rect')!);
+    one.move([x + 30, y + 15]);
+    two.down([20, 20]);
+    two.move([60, 90]);
+    two.up([60, 90]);
+    one.move([x + 45, y + 30]);
+    one.up([x + 45, y + 30]);
+    expect(geometry()).toBe([x + 25, y + 20, width, height].join(' '));
+    expect(shapes()[0]!.getAttribute('aria-pressed')).toBe('true');
+    // Vergroten met het greepje rechtsonder.
+    const grip = document.querySelector('[data-handle="se"]')!;
+    const corner = [x + 25 + width, y + 20 + height] as const;
+    one.down([...corner], grip);
+    two.down([20, 20]);
+    two.move([10, 10]);
+    two.up([10, 10]);
+    one.move([corner[0] + 40, corner[1] + 30]);
+    one.up([corner[0] + 40, corner[1] + 30]);
+    expect(geometry()).toBe([x + 25, y + 20, width + 40, height + 30].join(' '));
+  });
+
+  it('ook niet als hij op een andere pagina neerkomt', async () => {
+    await setup(2);
+    press('r');
+    const [one, other] = [finger(5, 1), finger(6, 2)];
+    one.down([100, 100]);
+    one.move([150, 150]);
+    other.down([300, 300]);
+    other.move([400, 400]);
+    other.up([400, 400]);
+    one.move([200, 180]);
+    one.up([200, 180]);
+    expect(shapes()).toHaveLength(1);
+    expect(pageNr(1).querySelectorAll('[data-annotation]')).toHaveLength(1);
+    expect(geometry()).toBe('100 100 100 80');
+  });
+
+  it('is de eerste vinger weg, dan kan elke vinger weer tekenen', async () => {
+    await setup(2);
+    press('r');
+    const [one, two] = [finger(5), finger(6)];
+    // Optillen, afgebroken door de browser, en optillen terwijl een andere vinger blijft liggen.
+    one.down([100, 100]);
+    one.move([150, 150]);
+    one.up([150, 150]);
+    two.down([200, 200]);
+    two.move([260, 250]);
+    expect(shapes()).toHaveLength(2);
+    two.cancel();
+    expect(shapes()).toHaveLength(1);
+    one.down([300, 300]);
+    two.down([10, 10]);
+    one.move([350, 360]);
+    one.up([350, 360]);
+    // De vinger die bleef liggen, begint niet alsnog.
+    two.move([90, 90]);
+    two.up([90, 90]);
+    expect(shapes()).toHaveLength(2);
+    expect(geometry(1)).toBe('300 300 50 60');
+    two.down([400, 400]);
+    two.move([450, 460]);
+    two.up([450, 460]);
+    expect(shapes()).toHaveLength(3);
+    expect(geometry(2)).toBe('400 400 50 60');
+  });
+
+  it('verdwijnt de pagina onder je vinger, dan kun je op een andere verder', async () => {
+    await setup(2);
+    press('r');
+    finger(5, 2).down([100, 100]);
+    const field = screen.getByLabelText('Pagina’s kiezen uit rapport.pdf');
+    fireEvent.input(field, { target: { value: '1' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Pagina 2' })).toBeNull());
+    const two = finger(6, 1);
+    two.down([200, 200]);
+    two.move([260, 250]);
+    two.up([260, 250]);
+    expect(within(pageNr(1)).getAllByRole('button', { name: nl.edit.rectOf })).toHaveLength(1);
+  });
+});
+
 describe('"getekend" betekent echt getekend', () => {
   afterEach(() => {
     drawing.hold = null;
@@ -1248,6 +1423,7 @@ describe('Bewerken: vrije pen', () => {
       [200, 180],
     ].map(([clientX, clientY]) => ({ clientX, clientY }));
     Object.defineProperty(move, 'getCoalescedEvents', { value: () => between });
+    Object.defineProperty(move, 'pointerId', { value: init.pointerId });
     fireEvent(overlay(), move);
     fireEvent.pointerUp(overlay(), { ...init, clientX: 200, clientY: 180 });
     expect(curves()).toBe(3);
