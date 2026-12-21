@@ -9,13 +9,17 @@ import { useStable } from '../lib/useStable';
 import {
   COLORS,
   DEFAULT_COLOR,
+  DEFAULT_MARKER_WIDTH,
   DEFAULT_STROKE_WIDTH,
   DEFAULT_TEXT_SIZE,
   LINE_HEIGHT,
+  MARKER_WIDTHS,
   STROKE_WIDTHS,
   TEXT_SIZES,
   boxFrom,
   groupByPage,
+  isStroke,
+  isStrokeKind,
   moved,
   tooSmall,
   unsupportedChars,
@@ -95,6 +99,7 @@ const TOOLS = [
   { id: 'rect', icon: 'rectangle', key: 'r' },
   { id: 'line', icon: 'lineTool', key: 'l' },
   { id: 'pen', icon: 'penTool', key: 'p' },
+  { id: 'marker', icon: 'markerTool', key: 'm' },
 ] as const;
 
 /** Bij Redigeren: alleen selecteren en redactievakken zetten. */
@@ -107,6 +112,8 @@ const REDACT_TOOLS = [
 type StableKey =
   | 'interactive'
   | 'newId'
+  | 'grab'
+  | 'release'
   | 'create'
   | 'setDraft'
   | 'commitDraft'
@@ -172,6 +179,8 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
   const [colors, setColors] = useState<Record<DrawingTool, string>>({ ...DEFAULT_COLOR });
   const [textSize, setTextSize] = useState<number>(DEFAULT_TEXT_SIZE);
   const [strokeWidth, setStrokeWidth] = useState<number>(DEFAULT_STROKE_WIDTH);
+  // De markeerstift heeft zijn eigen (veel bredere) dikte.
+  const [markerWidth, setMarkerWidth] = useState<number>(DEFAULT_MARKER_WIDTH);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [zoom, setZoom] = useState<EditZoom>(FIT);
@@ -236,12 +245,23 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
 
   /* Wat de pagina's mogen doen */
 
+  // De vinger, muis of pen die nu tekent of sleept; andere tellen zolang niet mee.
+  const activePointer = useRef<number | null>(null);
+
   // De functies blijven dezelfde en het geheel verandert niet bij elke muisbeweging (dan verandert
   // alleen het concept): zo hoeven pagina's waar niets aan veranderde niet opnieuw te tekenen.
   const actions = useStable<Required<Pick<AnnotateController, StableKey>>>({
     // Bij Redigeren pak je alleen redactievakken aan; de rest van de annotaties staat er alleen.
     interactive: (kind) => !redactMode || kind === 'redact',
     newId: newAnnotationId,
+    grab: (pointerId) => {
+      if (activePointer.current !== null && activePointer.current !== pointerId) return false;
+      activePointer.current = pointerId;
+      return true;
+    },
+    release: (pointerId) => {
+      if (activePointer.current === pointerId) activePointer.current = null;
+    },
     create: (kind, page, from, to = from) => {
       const id = newAnnotationId();
       if (kind === 'text') {
@@ -257,8 +277,15 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
           color: colors.text,
         };
       }
-      if (kind === 'pen') {
-        return { id, page, kind, points: [from], color: colors.pen, strokeWidth };
+      if (isStrokeKind(kind)) {
+        return {
+          id,
+          page,
+          kind,
+          points: [from],
+          color: colors[kind],
+          strokeWidth: kind === 'marker' ? markerWidth : strokeWidth,
+        };
       }
       if (kind === 'line') {
         return {
@@ -424,7 +451,8 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
     if (selected?.kind === 'text') restyle({ size: value }, `style-size-${selectedId}`);
   };
   const pickStroke = (value: number) => {
-    setStrokeWidth(value);
+    if (subject === 'marker') setMarkerWidth(value);
+    else setStrokeWidth(value);
     if (selected && selected.kind !== 'text' && selected.kind !== 'highlight') {
       restyle({ strokeWidth: value }, `style-stroke-${selectedId}`);
     }
@@ -433,9 +461,12 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
   const currentColor = selected?.color ?? (subject ? colors[subject] : null);
   const currentTextSize = selected?.kind === 'text' ? selected.size : textSize;
   const currentStroke =
-    selected && (selected.kind === 'rect' || selected.kind === 'line' || selected.kind === 'pen')
+    selected && (selected.kind === 'rect' || selected.kind === 'line' || isStroke(selected))
       ? selected.strokeWidth
-      : strokeWidth;
+      : subject === 'marker'
+        ? markerWidth
+        : strokeWidth;
+  const strokeChoices: readonly number[] = subject === 'marker' ? MARKER_WIDTHS : STROKE_WIDTHS;
 
   /* Zoomen: hoeveel procent van de echte maat "passend" is, gemeten aan de eerste pagina */
 
@@ -591,7 +622,7 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
                 />
               ))}
             </div>
-            <div class="toolbar__group">
+            <div class="toolbar__group toolbar__group--pinned">
               <IconButton
                 icon="undo"
                 label={t.pages.undo}
@@ -735,7 +766,9 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
                       </select>
                     </div>
                   )}
-                  {(subject === 'rect' || subject === 'line' || subject === 'pen') && (
+                  {(subject === 'rect' ||
+                    subject === 'line' ||
+                    (subject !== null && isStrokeKind(subject))) && (
                     <div class="convert__field">
                       <label for="annotate-stroke" class="convert__label">
                         {t.edit.strokeWidth}
@@ -746,7 +779,7 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
                         value={currentStroke}
                         onChange={(event) => pickStroke(Number(event.currentTarget.value))}
                       >
-                        {[...new Set<number>([...STROKE_WIDTHS, currentStroke])]
+                        {[...new Set<number>([...strokeChoices, currentStroke])]
                           .sort((a, b) => a - b)
                           .map((width) => (
                             <option key={width} value={width}>

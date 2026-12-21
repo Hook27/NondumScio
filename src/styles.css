@@ -3369,6 +3369,33 @@ rect.handle {
     height: 2.75rem;
   }
 
+  /* Ongedaan maken en Opnieuw blijven rechts in beeld (op een telefoon is er geen Ctrl+Z): de
+     gereedschappen schuiven eronderdoor en vervagen aan de rand. De groep loopt door tot de rand
+     van de balk, zodat er niets naast uitsteekt en hij aan het eind niet verspringt. */
+  .toolbar--tools .toolbar__group--pinned {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    padding: 0 0.4rem 0 0.25rem;
+    background: var(--surface);
+  }
+
+  .toolbar--tools .toolbar__group--pinned::before {
+    content: '';
+    position: absolute;
+    inset: 0 100% 0 auto;
+    width: 0.75rem;
+    background: linear-gradient(to left, var(--surface), transparent);
+    pointer-events: none;
+  }
+
+  /* De ruimte rechts zit in die groep zelf, niet in de balk. Een gereedschap dat de focus krijgt,
+     schuift tot naast de groep, niet erachter. */
+  .toolbar--tools:has(.toolbar__group--pinned) {
+    padding-right: 0;
+    scroll-padding-right: 7.5rem;
+  }
+
   /* De hoofdacties (toevoegen, uitpakken, downloaden) staan vast onderaan, binnen duimbereik. */
   .toolbar--tools .toolbar__group--wide {
     position: fixed;
@@ -3967,6 +3994,7 @@ rect.handle {
 .annotate-overlay--rect,
 .annotate-overlay--line,
 .annotate-overlay--pen,
+.annotate-overlay--marker,
 .annotate-overlay--redact {
   touch-action: none;
 }
@@ -3978,7 +4006,8 @@ rect.handle {
 .annotate-overlay--highlight,
 .annotate-overlay--rect,
 .annotate-overlay--line,
-.annotate-overlay--pen {
+.annotate-overlay--pen,
+.annotate-overlay--marker {
   cursor: crosshair;
 }
 
@@ -4013,6 +4042,7 @@ rect.handle {
 .annotate-overlay--rect .annotate-shape,
 .annotate-overlay--line .annotate-shape,
 .annotate-overlay--pen .annotate-shape,
+.annotate-overlay--marker .annotate-shape,
 .annotate-overlay--text .annotate-shape:not(.annotate-shape--text) {
   pointer-events: none;
 }

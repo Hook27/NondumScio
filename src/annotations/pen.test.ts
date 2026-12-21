@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Point } from './geometry';
-import { keptOnPage, moved, tooSmall, type PenAnnotation } from './model';
+import { isStroke, isStrokeKind, keptOnPage, moved, tooSmall, type PenAnnotation } from './model';
 import {
   clampPoint,
   penBounds,
@@ -439,5 +439,41 @@ describe('een streep vergroten met de greepjes', () => {
       { x: 100, y: 200 },
       { x: 250, y: 203 },
     ]);
+  });
+});
+
+describe('de markeerstift is ook een streep', () => {
+  const page = { width: 600, height: 800 };
+  const marker = (points: Point[]): PenAnnotation => ({ ...pen(points), kind: 'marker' });
+
+  it('pen en markeerstift zijn uit de vrije hand, de rest niet', () => {
+    expect(isStroke(marker([]))).toBe(true);
+    expect(isStroke(pen([]))).toBe(true);
+    for (const kind of ['select', 'text', 'highlight', 'rect', 'line', 'redact'] as const) {
+      expect(isStrokeKind(kind), kind).toBe(false);
+    }
+  });
+
+  it('verschuift, blijft op de pagina en kent een klik, net als de pen', () => {
+    const shape = marker([
+      { x: 590, y: 10 },
+      { x: 640, y: 20 },
+    ]);
+    expect(moved(shape, 5, 6)).toMatchObject({
+      kind: 'marker',
+      points: [
+        { x: 595, y: 16 },
+        { x: 645, y: 26 },
+      ],
+    });
+    expect(keptOnPage(shape, page)).toMatchObject({
+      kind: 'marker',
+      points: [
+        { x: 550, y: 10 },
+        { x: 600, y: 20 },
+      ],
+    });
+    expect(tooSmall(shape)).toBe(false);
+    expect(tooSmall(marker([{ x: 5, y: 5 }]))).toBe(true);
   });
 });

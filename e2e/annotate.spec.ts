@@ -790,28 +790,139 @@ test.describe('annotaties: vrije pen', () => {
     expect(distance(below!, BACKGROUND)).toBeLessThan(20);
   });
 
-  test('op een telefoon teken je met een vinger: de pagina blijft staan en de streep volgt', async ({
+  test('de markeerstift kleurt gelijkmatig in de PDF; twee strepen over elkaar worden donkerder', async ({
     page,
     isMobile,
   }) => {
-    test.skip(!isMobile, 'Alleen voor de telefoonindeling');
+    test.skip(isMobile, 'Precies slepen op de pagina: desktop');
     await openEdit(page);
-    await page.keyboard.press('p');
-    await pages(page).first().scrollIntoViewIfNeeded();
-    const box = (await pages(page).first().boundingBox())!;
-    const y = Math.min(box.y + 120, page.viewportSize()!.height - 150);
-    await touchDrag(page, { x: box.x + 60, y }, { x: box.x + 220, y: y + 60 });
-    await expect(annotations(page)).toHaveCount(1);
-    await expect(annotations(page).first()).toHaveAccessibleName(nl.edit.penOf);
-    // Had de vinger de pagina laten scrollen, dan stond de pagina nu elders en was de streep korter.
-    // (Het scrollgetal zelf kan wel veranderen: boven de pagina verschijnt de knop Verwijderen, en
-    // de browser houdt de pagina dan op zijn plek.)
-    const after = (await pages(page).first().boundingBox())!;
-    expect(Math.abs(after.y - box.y)).toBeLessThan(2);
-    const stroke = (await annotations(page).first().locator('path').nth(1).boundingBox())!;
-    expect(stroke.width).toBeGreaterThan(150);
-    expect(stroke.height).toBeGreaterThan(50);
+    await chooseTool(page, nl.edit.marker);
+    // Een streep die op (200, 300) over zichzelf heen gaat, en een tweede die hem kruist op (130, 300).
+    await scribble(page, [
+      [100, 300],
+      [300, 300],
+      [300, 380],
+      [200, 380],
+      [200, 220],
+    ]);
+    await scribble(page, [
+      [130, 240],
+      [130, 360],
+    ]);
+    await expect(annotations(page)).toHaveCount(2);
+    await expect(annotations(page).first()).toHaveAccessibleName(nl.edit.markerOf);
+
+    const png = await renderToPng(page, await download(page));
+    const seen = await probe(page, png, {
+      points: [
+        [165, 300], // één keer gekleurd
+        [200, 300], // de streep over zichzelf heen
+        [130, 300], // twee strepen over elkaar
+        [165, 330], // ernaast: leeg
+      ],
+    });
+    const [once, self, twice, beside] = seen.colors as number[][];
+    // Geel over lichtblauw: licht, maar met veel minder blauw.
+    expect(once![0]!).toBeGreaterThan(200);
+    expect(once![2]!).toBeLessThan(190);
+    expect(distance(self!, once!)).toBeLessThan(6);
+    expect(twice![2]!).toBeLessThan(once![2]! - 30);
+    expect(distance(beside!, BACKGROUND)).toBeLessThan(20);
   });
+
+  for (const [key, name] of [
+    ['p', nl.edit.penOf],
+    ['m', nl.edit.markerOf],
+  ] as const) {
+    test(`met drie vingers tegelijk tekent alleen de eerste (${name})`, async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(!isMobile, 'Alleen met een aanraakscherm');
+      await openEdit(page);
+      await page.keyboard.press(key);
+      await pages(page).first().scrollIntoViewIfNeeded();
+      const box = (await pages(page).first().boundingBox())!;
+      const y = Math.min(box.y + 120, page.viewportSize()!.height - 220);
+      await page.evaluate(() => {
+        const seen: string[] = [];
+        (window as unknown as { seen: string[] }).seen = seen;
+        for (const type of ['down', 'up', 'cancel']) {
+          document.addEventListener(
+            `pointer${type}`,
+            (event) => seen.push(`${type} ${(event as PointerEvent).pointerId}`),
+            true,
+          );
+        }
+      });
+      // De eerste vinger gaat vlak naar rechts; de andere twee gaan er ver onder heen en weer.
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: number[][]) =>
+        cdp.send('Input.dispatchTouchEvent', {
+          type,
+          touchPoints: points.map(([id, dx, dy]) => ({ id, x: box.x + dx!, y: y + dy! })),
+        });
+      await touch('touchStart', [[1, 40, 0]]);
+      await touch('touchMove', [[1, 60, 8]]);
+      await touch('touchStart', [
+        [1, 60, 8],
+        [2, 80, 120],
+        [3, 200, 140],
+      ]);
+      for (let i = 1; i <= 8; i += 1) {
+        await touch('touchMove', [
+          [1, 60 + i * 15, i % 2 ? 0 : 8],
+          [2, 80 + i * 10, 120 - i * 2],
+          [3, 200 - i * 10, 140],
+        ]);
+      }
+      // De tweede en derde vinger gaan eerst omhoog (alleen de genoemde); de eerste tekent door.
+      await touch('touchEnd', [
+        [2, 160, 104],
+        [3, 120, 140],
+      ]);
+      await touch('touchMove', [[1, 240, 0]]);
+      await touch('touchEnd', []);
+      await cdp.detach();
+      // Zo kwam het echt binnen: drie vingers neer, en de eerste als laatste omhoog.
+      const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+      const ids = seen.filter((entry) => entry.startsWith('down')).map((entry) => entry.slice(5));
+      expect(new Set(ids).size).toBe(3);
+      expect(seen.slice(-3).map((entry) => entry.slice(0, 2))).toEqual(['up', 'up', 'up']);
+      expect(seen.at(-1)).toBe(`up ${ids[0]}`);
+
+      await expect(annotations(page)).toHaveCount(1);
+      await expect(annotations(page).first()).toHaveAccessibleName(name);
+      const stroke = (await annotations(page).first().locator('path').nth(1).boundingBox())!;
+      expect(stroke.width).toBeGreaterThan(190);
+      // Alleen het vlakke streepje van de eerste vinger, geen sprongen naar de andere twee.
+      expect(stroke.height).toBeLessThan(15);
+      await expect(page.getByText(nl.edit.countOne)).toBeVisible();
+    });
+
+    test(`op een telefoon teken je met een vinger (${name}): de pagina blijft staan en de streep volgt`, async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(!isMobile, 'Alleen voor de telefoonindeling');
+      await openEdit(page);
+      await page.keyboard.press(key);
+      await pages(page).first().scrollIntoViewIfNeeded();
+      const box = (await pages(page).first().boundingBox())!;
+      const y = Math.min(box.y + 120, page.viewportSize()!.height - 150);
+      await touchDrag(page, { x: box.x + 60, y }, { x: box.x + 220, y: y + 60 });
+      await expect(annotations(page)).toHaveCount(1);
+      await expect(annotations(page).first()).toHaveAccessibleName(name);
+      // Had de vinger de pagina laten scrollen, dan stond de pagina nu elders en was de streep korter.
+      // (Het scrollgetal zelf kan wel veranderen: boven de pagina verschijnt de knop Verwijderen, en
+      // de browser houdt de pagina dan op zijn plek.)
+      const after = (await pages(page).first().boundingBox())!;
+      expect(Math.abs(after.y - box.y)).toBeLessThan(2);
+      const stroke = (await annotations(page).first().locator('path').nth(1).boundingBox())!;
+      expect(stroke.width).toBeGreaterThan(150);
+      expect(stroke.height).toBeGreaterThan(50);
+    });
+  }
 });
 
 test.describe('annotaties: op een telefoon en toegankelijkheid', () => {
@@ -840,6 +951,53 @@ test.describe('annotaties: op een telefoon en toegankelijkheid', () => {
       page.viewportSize()!.width,
     );
   });
+
+  for (const width of [360, 412]) {
+    test(`Ongedaan maken en Opnieuw blijven op een telefoon in beeld (${width} breed)`, async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(!isMobile, 'Alleen voor de telefoonindeling');
+      await page.setViewportSize({ width, height: 800 });
+      await openEdit(page);
+      const toolbar = page.getByRole('toolbar', { name: nl.edit.toolbar });
+      const tool = (name: string) => toolbar.getByRole('button', { name, exact: true });
+      const undo = tool(nl.pages.undo);
+      const redo = tool(nl.pages.redo);
+      const right = async (locator: typeof undo) => {
+        const box = (await locator.boundingBox())!;
+        return box.x + box.width;
+      };
+      const bar = (await toolbar.boundingBox())!;
+      const start = (await undo.boundingBox())!;
+      // Helemaal in de balk, terwijl er meer gereedschappen zijn dan er passen.
+      expect(await right(redo)).toBeLessThanOrEqual(bar.x + bar.width);
+      // Rechts evenveel ruimte als links van het eerste gereedschap.
+      const first = (await tool(nl.edit.select).boundingBox())!;
+      expect(bar.x + bar.width - (await right(redo))).toBeCloseTo(first.x - bar.x, 0);
+      expect(await toolbar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(20);
+
+      // Met de focus schuift het laatste gereedschap ernaast, niet erachter.
+      await tool(nl.edit.marker).focus();
+      await expect.poll(() => right(tool(nl.edit.marker))).toBeLessThanOrEqual(start.x);
+      // Helemaal doorgeschoven staan de knoppen nog op precies dezelfde plek.
+      await toolbar.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+      await expect.poll(() => toolbar.evaluate((el) => el.scrollLeft)).toBeGreaterThan(20);
+      expect((await undo.boundingBox())!.x).toBeCloseTo(start.x, 0);
+      expect(await right(tool(nl.edit.marker))).toBeLessThanOrEqual(start.x);
+
+      // En ze doen het: terug naar het begin, een vak plaatsen en met een tik ongedaan maken.
+      await toolbar.evaluate((el) => el.scrollTo({ left: 0 }));
+      await tool(nl.edit.highlight).tap();
+      await pages(page).first().focus();
+      await page.keyboard.press('Enter');
+      await expect(annotations(page)).toHaveCount(1);
+      await undo.tap();
+      await expect(annotations(page)).toHaveCount(0);
+      await redo.tap();
+      await expect(annotations(page)).toHaveCount(1);
+    });
+  }
 
   test('met een tik plaats je tekst en teken je een vak (aanraken)', async ({ page, isMobile }) => {
     test.skip(!isMobile, 'Alleen voor de telefoonindeling');
@@ -883,7 +1041,9 @@ test.describe('annotaties: op een telefoon en toegankelijkheid', () => {
           .first()
           .evaluate((element) => element.scrollIntoView({ block: 'center' }));
         await drag(page, [100, 470], [300, 520]);
-        await expect(annotations(page)).toHaveCount(5);
+        await page.keyboard.press('m');
+        await drag(page, [100, 370], [300, 330]);
+        await expect(annotations(page)).toHaveCount(6);
       }
       await page.getByRole('button', { name: nl.info }).click();
       const result = await new AxeBuilder({ page })

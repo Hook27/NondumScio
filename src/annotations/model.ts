@@ -12,7 +12,7 @@ import { penBounds } from './pen';
  * plek van de inhoud staan, ook als je de pagina daarna draait.
  */
 
-export type Tool = 'select' | 'text' | 'highlight' | 'rect' | 'line' | 'pen' | 'redact';
+export type Tool = 'select' | 'text' | 'highlight' | 'rect' | 'line' | 'pen' | 'marker' | 'redact';
 
 export type TextAnnotation = {
   id: number;
@@ -59,18 +59,29 @@ export type LineAnnotation = {
 
 /**
  * Een streep uit de vrije hand: de punten waar de pen langs ging, in volgorde. Getekend als
- * vloeiende lijn door die punten (zie `penCurve`), met ronde hoeken en uiteinden.
+ * vloeiende lijn door die punten (zie `penCurve`), met ronde hoeken en uiteinden. Een `pen` is
+ * dekkend; een `marker` (markeerstift) is breed en doorzichtig, net als een markering.
  */
 export type PenAnnotation = {
   id: number;
   page: number;
-  kind: 'pen';
+  kind: 'pen' | 'marker';
   points: Point[];
   color: string;
   strokeWidth: number;
 };
 
 export type Annotation = TextAnnotation | BoxAnnotation | LineAnnotation | PenAnnotation;
+
+/** Of dit gereedschap (of deze soort) een streep uit de vrije hand is: pen of markeerstift. */
+export function isStrokeKind(kind: Tool): kind is PenAnnotation['kind'] {
+  return kind === 'pen' || kind === 'marker';
+}
+
+/** Of deze annotatie een streep uit de vrije hand is: van de pen of van de markeerstift. */
+export function isStroke(annotation: Annotation): annotation is PenAnnotation {
+  return isStrokeKind(annotation.kind);
+}
 
 /** De kleuren om uit te kiezen; de naam (voor de vertaling) en de kleur zelf. */
 export const COLORS = [
@@ -91,6 +102,7 @@ export const DEFAULT_COLOR: Record<Exclude<Tool, 'select'>, string> = {
   rect: '#d92d20',
   line: '#d92d20',
   pen: '#d92d20',
+  marker: '#ffd60a',
   redact: '#000000',
 };
 
@@ -99,7 +111,11 @@ export const STROKE_WIDTHS = [1, 2, 4, 6] as const;
 export const DEFAULT_TEXT_SIZE = 14;
 export const DEFAULT_STROKE_WIDTH = 2;
 
-/** Een markering is doorzichtig, zodat de tekst eronder leesbaar blijft. */
+/** De markeerstift is veel breder: een gewone tekstregel is ongeveer 12 punten hoog. */
+export const MARKER_WIDTHS = [8, 12, 16, 24] as const;
+export const DEFAULT_MARKER_WIDTH = 12;
+
+/** Een markering en de markeerstift zijn doorzichtig, zodat de tekst eronder leesbaar blijft. */
 export const HIGHLIGHT_OPACITY = 0.4;
 
 /** Een regel tekst is zo veel keer de lettergrootte hoog. */
@@ -152,7 +168,7 @@ export function annotationsOf(annotations: readonly Annotation[], page: number):
 
 /** Een annotatie verplaatst over (dx, dy) punten. */
 export function moved(annotation: Annotation, dx: number, dy: number): Annotation {
-  if (annotation.kind === 'pen') {
+  if (isStroke(annotation)) {
     return {
       ...annotation,
       points: annotation.points.map(({ x, y }) => ({ x: x + dx, y: y + dy })),
@@ -186,7 +202,7 @@ export function boxFrom(x1: number, y1: number, x2: number, y2: number) {
 /** Of een annotatie zo klein is dat het een klik was en geen tekening. */
 export function tooSmall(annotation: Annotation): boolean {
   if (annotation.kind === 'text') return annotation.text.trim() === '';
-  if (annotation.kind === 'pen') {
+  if (isStroke(annotation)) {
     const { width, height } = penBounds(annotation.points);
     return Math.hypot(width, height) < MIN_DRAW;
   }
@@ -215,7 +231,7 @@ export function keptOnPage(
   if (annotation.kind === 'text') {
     return { ...annotation, x: clampX(annotation.x), y: clampY(annotation.y) };
   }
-  if (annotation.kind === 'pen') {
+  if (isStroke(annotation)) {
     // De hele streep schuift mee, zodat hij er hetzelfde uit blijft zien.
     const bounds = penBounds(annotation.points);
     const x = Math.min(Math.max(bounds.x, 0), Math.max(page.width - bounds.width, 0));

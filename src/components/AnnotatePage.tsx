@@ -10,9 +10,12 @@ import {
 } from '../annotations/geometry';
 import {
   BASELINE,
+  HIGHLIGHT_OPACITY,
   KEYBOARD_BOX,
   LINE_HEIGHT,
   boxFrom,
+  isStroke,
+  isStrokeKind,
   keptOnPage,
   moved,
   type Annotation,
@@ -52,6 +55,13 @@ export type AnnotateController = {
   selectedId: number | null;
   editingId: number | null;
   newId: () => number;
+  /**
+   * Vraagt of deze aanwijzer (vinger, muis of pen) nu iets mag doen: er tekent of sleept er maar één
+   * tegelijk, over alle pagina's heen. `false` als er al een ander bezig is.
+   */
+  grab: (pointerId: number) => boolean;
+  /** Deze aanwijzer is klaar; de volgende mag weer. */
+  release: (pointerId: number) => void;
   /** Een nieuwe annotatie met de gekozen kleur, lettergrootte en dikte, op een plek. */
   create: (tool: Exclude<Tool, 'select'>, page: number, from: Point, to?: Point) => Annotation;
   setDraft: (annotation: Annotation | null) => void;
@@ -155,6 +165,21 @@ export const AnnotatePage = memo(function AnnotatePage({
     handle?: string;
     moved: boolean;
   } | null>(null);
+  // De aanwijzer die op deze pagina bezig is. Andere vingers tellen niet mee, anders springt een
+  // streep heen en weer tussen de vingers en maakt de eerste die optilt de tekening af.
+  const pointer = useRef<number | null>(null);
+  const letGo = () => {
+    if (pointer.current !== null) controller.release(pointer.current);
+    pointer.current = null;
+  };
+  // Verdwijnt de pagina onder je vinger (weggehaald), dan mag een andere pagina verder.
+  const { release } = controller;
+  useEffect(
+    () => () => {
+      if (pointer.current !== null) release(pointer.current);
+    },
+    [release],
+  );
   // De treffer waarop de aanwijzer neerkwam; een klik zonder slepen zet hem aan of uit.
   const candidateClick = useRef<number | null>(null);
 
@@ -275,6 +300,11 @@ export const AnnotatePage = memo(function AnnotatePage({
       }
       return;
     }
+    if (!controller.grab(event.pointerId)) {
+      event.preventDefault();
+      return;
+    }
+    pointer.current = event.pointerId;
     const target = event.target as Element;
     const handle = target.closest<SVGElement>('[data-handle]')?.dataset.handle;
     const annotationId = target.closest<SVGElement | HTMLElement>('[data-annotation]')?.dataset
@@ -315,8 +345,8 @@ export const AnnotatePage = memo(function AnnotatePage({
       controller.edit(created.id);
       event.preventDefault();
     } else {
-      // Een streep met de pen begint en blijft op de pagina.
-      const from = tool === 'pen' ? clampPoint(at, base) : at;
+      // Een streep uit de vrije hand begint en blijft op de pagina.
+      const from = isStrokeKind(tool) ? clampPoint(at, base) : at;
       const created = controller.create(tool, item.key, from, from);
       controller.setDraft(created);
       drag.current = { mode: 'draw', start: from, original: created, moved: false };
@@ -325,6 +355,7 @@ export const AnnotatePage = memo(function AnnotatePage({
   };
 
   const onPointerMove = (event: PointerEvent) => {
+    if (event.pointerId !== pointer.current) return;
     const current = drag.current;
     if (!current?.original) return;
     const at = pointerAt(event);
@@ -337,7 +368,7 @@ export const AnnotatePage = memo(function AnnotatePage({
       controller.setDraft(keptOnPage(moved(original, dx, dy), base));
     } else if (current.mode === 'draw') {
       current.moved = true;
-      if (original.kind === 'pen') {
+      if (isStroke(original)) {
         // Bij een snelle beweging ook de plekken tussendoor, anders wordt een bocht hoekig.
         const between = event.getCoalescedEvents?.() ?? [];
         const points = (between.length > 0 ? between : [event]).map((e) =>
@@ -355,6 +386,8 @@ export const AnnotatePage = memo(function AnnotatePage({
   };
 
   const onPointerUp = (event: PointerEvent) => {
+    if (event.pointerId !== pointer.current) return;
+    letGo();
     const current = drag.current;
     drag.current = null;
     overlay.current?.releasePointerCapture?.(event.pointerId);
@@ -366,8 +399,8 @@ export const AnnotatePage = memo(function AnnotatePage({
       controller.setDraft(null);
       return;
     }
-    // Een streep van de pen met alleen de punten die nodig zijn (zonder zichtbaar verschil).
-    if (current.mode === 'draw' && current.original?.kind === 'pen') {
+    // Een streep uit de vrije hand met alleen de punten die nodig zijn (zonder zichtbaar verschil).
+    if (current.mode === 'draw' && current.original && isStroke(current.original)) {
       controller.setDraft({ ...current.original, points: simplify(current.original.points) });
     }
     controller.commitDraft();
@@ -422,8 +455,8 @@ export const AnnotatePage = memo(function AnnotatePage({
   const onPageKey = (event: KeyboardEvent) => {
     if (event.target !== event.currentTarget || event.key !== 'Enter') return;
     const tool = controller.tool;
-    // Met de pen teken je uit de vrije hand: daar is geen vaste vorm voor om neer te zetten.
-    if (tool === 'select' || tool === 'pen') return;
+    // Uit de vrije hand tekenen (pen, markeerstift) heeft geen vaste vorm om neer te zetten.
+    if (tool === 'select' || isStrokeKind(tool)) return;
     const middle = { x: base.width / 2, y: base.height / 2 };
     if (tool === 'text') {
       const created = controller.create('text', item.key, middle);
@@ -457,7 +490,9 @@ export const AnnotatePage = memo(function AnnotatePage({
             ? t.redact.boxOf
             : annotation.kind === 'pen'
               ? t.edit.penOf
-              : t.edit.lineOf;
+              : annotation.kind === 'marker'
+                ? t.edit.markerOf
+                : t.edit.lineOf;
 
   const common = (annotation: Annotation) => ({
     'data-annotation': annotation.id,
@@ -502,7 +537,9 @@ export const AnnotatePage = memo(function AnnotatePage({
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={() => {
+        onPointerCancel={(event) => {
+          if (event.pointerId !== pointer.current) return;
+          letGo();
           drag.current = null;
           candidateClick.current = null;
           controller.setDraft(null);
@@ -548,7 +585,7 @@ export const AnnotatePage = memo(function AnnotatePage({
               />
             );
           }
-          if (annotation.kind === 'pen') {
+          if (isStroke(annotation)) {
             return (
               <PenShape
                 key={annotation.id}
@@ -636,7 +673,7 @@ function reshaped(annotation: Annotation, from: Point, to: Point): Annotation {
 /**
  * Een annotatie waarvan één greepje van `from` naar `to` is gesleept: bij een lijn een uiteinde
  * (p1, p2), bij een vak een hoek of zijde zoals op het scherm (zie `resizeBox`); de rest blijft
- * staan. Bij een streep van de pen schuiven alle punten naar verhouding mee (zie `resizeStroke`);
+ * staan. Bij een streep uit de vrije hand schuiven alle punten naar verhouding mee (zie `resizeStroke`);
  * daar telt hoe ver je sleept, want de greepjes staan op het kader, niet op de streep zelf.
  */
 function resized(
@@ -647,7 +684,7 @@ function resized(
   base: Size,
   extra: PageItem['rotation'],
 ): Annotation {
-  if (annotation.kind === 'pen') {
+  if (isStroke(annotation)) {
     const a = toDisplay(base, extra, from);
     const b = toDisplay(base, extra, to);
     const delta = { x: b.x - a.x, y: b.y - a.y };
@@ -913,7 +950,8 @@ function penFrame(
 /**
  * Een streep uit de vrije hand: dezelfde vloeiende lijn als in de PDF (zie `penCurve`). Een
  * bredere, onzichtbare lijn eronder maakt hem makkelijker aan te wijzen. Geselecteerd staat er een
- * stippelkader omheen, met de greepjes erop (zie `Handles`).
+ * stippelkader omheen, met de greepjes erop (zie `Handles`). De markeerstift is doorzichtig; het is
+ * één lijn, dus waar hij over zichzelf heen gaat, wordt hij niet donkerder (ook niet in de PDF).
  */
 function PenShape({
   annotation,
@@ -947,7 +985,7 @@ function PenShape({
   return (
     <g
       {...attributes}
-      class={`annotate-shape annotate-shape--pen${selected ? ' annotate-shape--selected' : ''}`}
+      class={`annotate-shape annotate-shape--${annotation.kind}${selected ? ' annotate-shape--selected' : ''}`}
     >
       <path
         d={path}
@@ -962,6 +1000,7 @@ function PenShape({
         d={path}
         fill="none"
         stroke={annotation.color}
+        stroke-opacity={annotation.kind === 'marker' ? HIGHLIGHT_OPACITY : undefined}
         stroke-width={width}
         stroke-linecap="round"
         stroke-linejoin="round"
@@ -975,7 +1014,7 @@ function PenShape({
 /**
  * De greepjes om een vak, lijn of streep aan te passen: bij een vak dezelfde acht als bij de
  * leesvakken van Platte tekst (hoeken en zijden, genoemd naar hoe je het vak op het scherm ziet),
- * bij een lijn de twee uiteinden, bij een streep van de pen de acht op zijn kader (zonder de
+ * bij een lijn de twee uiteinden, bij een streep uit de vrije hand de acht op zijn kader (zonder de
  * zijgreepjes in een richting waarin hij recht is, zie `penHandles`).
  */
 function Handles({
@@ -992,7 +1031,7 @@ function Handles({
   extra: PageItem['rotation'];
 }) {
   let points: [name: string, point: Point, cursor: string][];
-  if (annotation.kind === 'pen') {
+  if (isStroke(annotation)) {
     const edges = penFrame(annotation, toScreen, scale);
     points = penHandles(annotation.points, base, extra).map((handle) => [
       handle,
