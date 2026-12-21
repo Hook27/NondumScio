@@ -790,6 +790,111 @@ test.describe('annotaties: vrije pen', () => {
     expect(distance(below!, BACKGROUND)).toBeLessThan(20);
   });
 
+  /** Een stylus: neerzetten, bewegen en optillen, met de druk (0 tot 1) erbij. */
+  async function stylus(page: Page) {
+    const cdp = await page.context().newCDPSession(page);
+    const send = (
+      type: 'mousePressed' | 'mouseMoved' | 'mouseReleased',
+      x: number,
+      y: number,
+      force = 0,
+    ) =>
+      cdp.send('Input.dispatchMouseEvent', {
+        type,
+        x,
+        y,
+        force,
+        pointerType: 'pen',
+        button: 'left',
+        buttons: type === 'mouseReleased' ? 0 : 1,
+        clickCount: type === 'mouseMoved' ? 0 : 1,
+      });
+    return {
+      down: (x: number, y: number, force: number) => send('mousePressed', x, y, force),
+      move: (x: number, y: number, force: number) => send('mouseMoved', x, y, force),
+      up: (x: number, y: number) => send('mouseReleased', x, y),
+    };
+  }
+
+  test('met een stylus wordt de streep dikker als je harder drukt, ook in de PDF', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Precies slepen op de pagina: desktop');
+    await openEdit(page);
+    await chooseTool(page, nl.edit.pen);
+    await page.getByLabel(nl.edit.strokeWidth).selectOption('6');
+    // Van links naar rechts, van heel licht naar hard.
+    const pen = await stylus(page);
+    const start = await pointOn(page, 0, 100, 300);
+    await pen.down(start.x, start.y, 0.02);
+    for (let i = 1; i <= 40; i += 1) {
+      const to = await pointOn(page, 0, 100 + i * 8, 300);
+      await pen.move(to.x, to.y, Math.max(0.02, i / 40));
+    }
+    const end = await pointOn(page, 0, 420, 300);
+    await pen.up(end.x, end.y);
+    await expect(annotations(page)).toHaveCount(1);
+    await expect(annotations(page).first()).toHaveAccessibleName(nl.edit.penOf);
+    // Op het scherm een gevulde vorm.
+    await expect(annotations(page).first().locator('path').nth(1)).toHaveAttribute(
+      'fill',
+      '#d92d20',
+    );
+
+    const png = await renderToPng(page, await download(page));
+    const seen = await probe(page, png, {
+      points: [
+        [120, 300], // licht gedrukt: op de lijn
+        [120, 303], // en vlak eronder al niets meer
+        [400, 303], // hard gedrukt: hier nog wel
+        [400, 296],
+        [400, 308], // maar niet verder dan de dikste pen
+      ],
+    });
+    const [thin, belowThin, thick, aboveThick, belowThick] = seen.colors as number[][];
+    expect(thin![0]! - thin![2]!).toBeGreaterThan(20);
+    expect(distance(belowThin!, BACKGROUND)).toBeLessThan(20);
+    for (const color of [thick, aboveThick]) expect(color![0]! - color![2]!).toBeGreaterThan(100);
+    expect(distance(belowThick!, BACKGROUND)).toBeLessThan(20);
+  });
+
+  test('de stylus gaat voor de hand die op het scherm rust', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'Alleen met een aanraakscherm');
+    await openEdit(page);
+    await page.keyboard.press('p');
+    await pages(page).first().scrollIntoViewIfNeeded();
+    const box = (await pages(page).first().boundingBox())!;
+    const y = Math.min(box.y + 120, page.viewportSize()!.height - 220);
+    const cdp = await page.context().newCDPSession(page);
+    const palm = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, dy: number) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' ? [] : [{ id: 1, x: box.x + x, y: y + dy }],
+      });
+    const pen = await stylus(page);
+    // De hand ligt er al en schuift; de stylus schrijft een vlakke streep erboven.
+    await palm('touchStart', 250, 130);
+    await palm('touchMove', 230, 100);
+    await pen.down(box.x + 40, y, 0.3);
+    for (let i = 1; i <= 10; i += 1) {
+      await pen.move(box.x + 40 + i * 18, y + (i % 2) * 6, 0.3 + i / 20);
+      await palm('touchMove', 230 - i * 4, 100 + i * 3);
+    }
+    await palm('touchEnd', 0, 0);
+    await pen.move(box.x + 240, y, 0.8);
+    await pen.up(box.x + 240, y);
+
+    await expect(annotations(page)).toHaveCount(1);
+    const stroke = (await annotations(page).first().locator('path').nth(1).boundingBox())!;
+    expect(stroke.width).toBeGreaterThan(195);
+    expect(stroke.height).toBeLessThan(15);
+    await expect(annotations(page).first().locator('path').nth(1)).toHaveAttribute(
+      'fill',
+      '#d92d20',
+    );
+  });
+
   test('de markeerstift kleurt gelijkmatig in de PDF; twee strepen over elkaar worden donkerder', async ({
     page,
     isMobile,

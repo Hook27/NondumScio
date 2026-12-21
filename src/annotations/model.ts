@@ -1,5 +1,4 @@
-import type { Point } from './geometry';
-import { penBounds } from './pen';
+import { penBounds, type PenPoint } from './pen';
 
 /**
  * Annotaties: tekst, markeringen en vormen die je op een pagina zet. Ze horen bij een
@@ -60,13 +59,14 @@ export type LineAnnotation = {
 /**
  * Een streep uit de vrije hand: de punten waar de pen langs ging, in volgorde. Getekend als
  * vloeiende lijn door die punten (zie `penCurve`), met ronde hoeken en uiteinden. Een `pen` is
- * dekkend; een `marker` (markeerstift) is breed en doorzichtig, net als een markering.
+ * dekkend; een `marker` (markeerstift) is breed en doorzichtig, net als een markering. Met een
+ * stylus heeft elk punt van de pen ook een druk, en wisselt de dikte (zie `penOutline`).
  */
 export type PenAnnotation = {
   id: number;
   page: number;
   kind: 'pen' | 'marker';
-  points: Point[];
+  points: PenPoint[];
   color: string;
   strokeWidth: number;
 };
@@ -171,7 +171,7 @@ export function moved(annotation: Annotation, dx: number, dy: number): Annotatio
   if (isStroke(annotation)) {
     return {
       ...annotation,
-      points: annotation.points.map(({ x, y }) => ({ x: x + dx, y: y + dy })),
+      points: annotation.points.map((point) => ({ ...point, x: point.x + dx, y: point.y + dy })),
     };
   }
   if (annotation.kind === 'line') {

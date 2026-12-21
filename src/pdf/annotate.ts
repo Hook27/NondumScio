@@ -10,6 +10,7 @@ import {
   type PenAnnotation,
 } from '../annotations/model';
 import { penCurve } from '../annotations/pen';
+import { hasPressure, penOutline } from '../annotations/pressure';
 import { watermarkShape, type WatermarkPlan } from '../annotations/watermark';
 import { normalizeRotation, type Rotation } from '../pages/plan';
 
@@ -112,8 +113,37 @@ export async function drawAnnotations(
  * ronde hoeken en uiteinden. Rechtstreeks als PDF-opdrachten, omdat pdf-lib bij een getekende lijn
  * de hoeken niet rond kan maken. De markeerstift is doorzichtig (/CA, de dekking van lijnen): één
  * lijn wordt in één keer getekend, dus waar hij over zichzelf heen gaat, wordt hij niet donkerder.
+ * Een streep van een stylus heeft een wisselende dikte en is daarom een gevulde vorm.
  */
 function drawPen(lib: PdfLib, page: PDFPage, item: PenAnnotation, up: (y: number) => number) {
+  if (hasPressure(item.points)) {
+    // Op honderdsten van een punt: niet te zien, en het bestand blijft klein.
+    const x = (value: number) => Math.round(value * 100) / 100;
+    const y = (value: number) => x(up(value));
+    page.pushOperators(
+      lib.pushGraphicsState(),
+      lib.setFillingColor(colorOf(lib, item.color)),
+      ...penOutline(item.points, item.strokeWidth).flatMap(({ start, parts }) => [
+        lib.moveTo(x(start.x), y(start.y)),
+        ...parts.map((part) =>
+          'c1' in part
+            ? lib.appendBezierCurve(
+                x(part.c1.x),
+                y(part.c1.y),
+                x(part.c2.x),
+                y(part.c2.y),
+                x(part.to.x),
+                y(part.to.y),
+              )
+            : lib.lineTo(x(part.to.x), y(part.to.y)),
+        ),
+        lib.closePath(),
+      ]),
+      lib.fill(),
+      lib.popGraphicsState(),
+    );
+    return;
+  }
   const { start, segments } = penCurve(item.points);
   const opacity =
     item.kind === 'marker'

@@ -113,6 +113,7 @@ type StableKey =
   | 'interactive'
   | 'newId'
   | 'grab'
+  | 'holds'
   | 'release'
   | 'create'
   | 'setDraft'
@@ -254,11 +255,16 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
     // Bij Redigeren pak je alleen redactievakken aan; de rest van de annotaties staat er alleen.
     interactive: (kind) => !redactMode || kind === 'redact',
     newId: newAnnotationId,
-    grab: (pointerId) => {
-      if (activePointer.current !== null && activePointer.current !== pointerId) return false;
+    grab: (pointerId, pointerType) => {
+      if (activePointer.current !== null && activePointer.current !== pointerId) {
+        if (pointerType !== 'pen') return false;
+        // De stylus neemt het over van je hand: wat die begon, vervalt.
+        setDraft(null);
+      }
       activePointer.current = pointerId;
       return true;
     },
+    holds: (pointerId) => activePointer.current === pointerId,
     release: (pointerId) => {
       if (activePointer.current === pointerId) activePointer.current = null;
     },
