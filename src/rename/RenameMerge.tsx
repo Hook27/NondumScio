@@ -16,6 +16,7 @@ import {
   clearRename,
   newId,
   setRenameState,
+  signedApproved,
   unlockApproved,
   useRenameState,
   type ExtraDoc,
@@ -42,7 +43,7 @@ export function RenameMerge() {
   const { docs, extras, mergeOrder, mergeSkip, bookmarks, changed } = useRenameState();
   const [save, setSave] = useState<SaveState>({ status: 'idle' });
   const job = useSaveJob();
-  const [askUnlock, unlockDialog] = useUnlockDialog(unlockApproved);
+  const [askUnlock, unlockDialog] = useUnlockDialog(unlockApproved, signedApproved);
   const [notice, setNotice] = useState<string | null>(null);
   const [asking, setAsking] = useState<'save' | 'clear' | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
@@ -130,13 +131,13 @@ export function RenameMerge() {
     setNotice(plural(pdfs.length, m.addedOne, m.added));
   };
 
-  /** Eerst, als het moet, de vraag of de beveiliging eraf mag (met de naam uit de lijst); dan de naam. */
+  /** Eerst, als het moet, de vraag over beveiliging en handtekening (met de naam uit de lijst); dan de naam. */
   const askSave = () => {
-    const locked = chosen.flatMap((entry) => {
+    const files = chosen.flatMap((entry) => {
       const { protection } = docOf(entry.id);
-      return protection ? [{ id: entry.id, name: entry.name, signed: protection.signed }] : [];
+      return protection ? [{ id: entry.id, name: entry.name, ...protection }] : [];
     });
-    askUnlock(locked, () => setAsking('save'));
+    askUnlock(files, () => setAsking('save'));
   };
 
   /** Voegt de gekozen PDF's samen in de volgorde van de lijst, met een bladwijzer per brief. */

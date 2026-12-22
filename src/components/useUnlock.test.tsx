@@ -67,6 +67,8 @@ function fakeLoad(bytes: Uint8Array): Promise<LoadedPdf> {
 const file = (name: string, content = '') => new File([`%PDF-1.7 ${content}`], name);
 const LOCKED = file('rapport.pdf', 'slot');
 const SIGNED = file('contract.pdf', 'slot getekend');
+/** Ondertekend, maar niet beveiligd. */
+const ONLY_SIGNED = file('akte.pdf', 'getekend');
 const PLAIN = file('gewoon.pdf');
 
 async function open(files: File[], start: WorkspaceMode = 'pages', language: Language = 'nl') {
@@ -90,10 +92,13 @@ async function open(files: File[], start: WorkspaceMode = 'pages', language: Lan
 
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const question = () => screen.queryByRole('dialog', { name: nl.unlock.title });
+const warning = () => screen.queryByRole('dialog', { name: nl.signature.title });
 const nameDialog = () => screen.queryByLabelText(nl.saveDialog.label);
 /** De alinea's van het venster. */
 const text = () =>
-  [...question()!.querySelectorAll('.confirm-dialog__text p')].map((p) => p.textContent);
+  [...screen.getByRole('dialog').querySelectorAll('.confirm-dialog__text p')].map(
+    (p) => p.textContent,
+  );
 const agree = () => click(nl.unlock.confirm);
 /** De nummers van de bestanden waarvan de beveiliging er bij de laatste opslag af mocht. */
 const unlocked = () => [...(vi.mocked(readSources).mock.calls.at(-1)![2]!.unlock ?? [])];
@@ -276,5 +281,71 @@ describe('Beveiliging verwijderen en opslaan', () => {
     const dialog = screen.getByRole('dialog', { name: messages.en.unlock.title });
     expect(dialog.textContent).toContain('contract.pdf is protected against changes.');
     expect(within(dialog).getByRole('button', { name: 'Remove and save' })).toBeTruthy();
+  });
+});
+
+describe('Ondertekend zonder beveiliging', () => {
+  it('waarschuwt eerst, dan pas de naam, en daarna niet meer voor dit bestand', async () => {
+    const { go, choose } = await open([ONLY_SIGNED]);
+    click(nl.pages.save);
+    expect(warning()).toBeTruthy();
+    expect(nameDialog()).toBeNull();
+    expect(text()).toEqual([
+      'akte.pdf heeft een digitale handtekening. Die is in het nieuwe bestand niet meer geldig. Je origineel blijft ongewijzigd.',
+    ]);
+    click(nl.saveDialog.cancel);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    click(nl.pages.save);
+    click(nl.signature.confirm);
+    confirmSave();
+    await waitFor(() => expect(downloadPdf).toHaveBeenCalledTimes(1));
+    // Er is geen beveiliging: het bestand gaat dus niet langs qpdf.
+    expect(unlocked()).toEqual([]);
+
+    go('edit');
+    click(nl.pages.save);
+    expect(warning()).toBeNull();
+    click(nl.saveDialog.cancel);
+
+    click(nl.document.close);
+    await choose();
+    click(nl.pages.save);
+    expect(warning()).toBeTruthy();
+  });
+
+  it('meer ondertekende bestanden: noemt ze allemaal, en het gewone niet', async () => {
+    await open([PLAIN, ONLY_SIGNED, file('brief.pdf', 'getekend')], 'merge');
+    click(nl.merge.download);
+    expect(warning()).toBeTruthy();
+    expect(text()).toEqual([
+      'Deze bestanden hebben een digitale handtekening: akte.pdf, brief.pdf. Die is in het nieuwe bestand niet meer geldig. Je originelen blijven ongewijzigd.',
+    ]);
+  });
+
+  it('samen met een beveiligd bestand: één venster, en alleen dat bestand gaat van slot', async () => {
+    await open([ONLY_SIGNED, LOCKED], 'merge');
+    click(nl.merge.download);
+    expect(question()).toBeTruthy();
+    expect(text()).toEqual([
+      'rapport.pdf is beveiligd tegen wijzigen. Opslaan kan alleen zonder die beveiliging. Je origineel blijft ongewijzigd.',
+      'Met een digitale handtekening: akte.pdf. Die is in het nieuwe bestand niet meer geldig.',
+      'Doe dit alleen als je de documenten mag aanpassen.',
+    ]);
+    agree();
+    confirmSave();
+    await waitFor(() => expect(downloadPdf).toHaveBeenCalledTimes(1));
+    expect(unlocked()).toEqual([2]);
+
+    click(nl.merge.download);
+    expect(nameDialog()).toBeTruthy();
+  });
+
+  it('ook in het Engels', async () => {
+    await open([ONLY_SIGNED], 'pages', 'en');
+    click(messages.en.pages.save);
+    const dialog = screen.getByRole('dialog', { name: 'Save without a valid signature?' });
+    expect(dialog.textContent).toContain('akte.pdf has a digital signature.');
+    expect(within(dialog).getByRole('button', { name: 'Save anyway' })).toBeTruthy();
   });
 });

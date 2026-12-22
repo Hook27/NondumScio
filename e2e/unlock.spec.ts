@@ -10,6 +10,7 @@ import { drag, openRedactWith, textOf } from './redact-helpers';
 /**
  * PDF's die zonder wachtwoord opengaan maar beveiligd zijn tegen wijzigen: op elke plek waar je
  * opslaat eerst de vraag, daarna een gewone PDF zonder beveiliging. Met het echte qpdf in de browser.
+ * Onderaan: ondertekende PDF's zonder beveiliging, met dezelfde vraag vooraf.
  */
 
 const nl = messages.nl;
@@ -24,6 +25,7 @@ async function pdf(name: string, { lock = 'aes-256', password, ...options }: Opt
 }
 
 const question = (page: Page) => page.getByRole('dialog', { name: nl.unlock.title });
+const warning = (page: Page) => page.getByRole('dialog', { name: nl.signature.title });
 const agree = (page: Page) =>
   question(page).getByRole('button', { name: nl.unlock.confirm }).click();
 const saveButton = (page: Page) => page.getByRole('button', { name: nl.pages.save, exact: true });
@@ -297,4 +299,55 @@ test.describe('Beveiliging verwijderen en opslaan', () => {
       expect(result.violations.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([]);
     });
   }
+});
+
+test.describe('Ondertekende PDF zonder beveiliging', () => {
+  const goOn = (page: Page) =>
+    warning(page).getByRole('button', { name: nl.signature.confirm }).click();
+
+  test('waarschuwt één keer, en slaat dan gewoon op zonder qpdf', async ({ page }) => {
+    const seen = watch(page);
+    const file = await pdf('contract.pdf', { lock: null, signature: 'signed' });
+    await openPdf(page, '/#/pages', file, { lang: 'nl' });
+    await saveButton(page).click();
+    await expect(warning(page)).toContainText('contract.pdf heeft een digitale handtekening.');
+    const { violations } = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(violations.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([]);
+    // De veilige keuze heeft de focus: Enter annuleert.
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await saveButton(page).click();
+    await goOn(page);
+    const [download] = await Promise.all([page.waitForEvent('download', SLOW), confirmName(page)]);
+    await expectUnlocked(readFileSync((await download.path())!), ['Pagina 1', 'Pagina 2']);
+    expect(seen).toEqual({ downloads: ['contract (bewerkt).pdf'], qpdf: 0 });
+
+    await saveButton(page).click();
+    await expect(page.getByRole('dialog', { name: nl.saveDialog.saveTitle })).toBeVisible();
+  });
+
+  test('een leeg veld voor een handtekening: geen waarschuwing', async ({ page }) => {
+    const file = await pdf('formulier.pdf', { lock: null, signature: 'empty' });
+    await openPdf(page, '/#/pages', file, { lang: 'nl' });
+    await saveButton(page).click();
+    await expect(page.getByRole('dialog', { name: nl.saveDialog.saveTitle })).toBeVisible();
+  });
+
+  test('Slim hernoemen: een ondertekende brief', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Geavanceerd is er alleen op de computer');
+    await openPage(page, '/#/advanced/rename', { lang: 'nl' });
+    await page
+      .locator('#rename-files')
+      .setInputFiles(await pdf('brief.pdf', { lock: null, pages: 1, signature: 'signed' }));
+    await expect(page.locator('.rename-table tbody tr')).toHaveCount(1, SLOW);
+    await page.getByRole('button', { name: nl.rename.views.merge, exact: true }).click();
+    await expect(page.locator('.rename-merge tbody tr')).toHaveCount(1, SLOW);
+    await page.getByRole('button', { name: nl.rename.merge.download, exact: true }).click();
+    await goOn(page);
+    const [download] = await Promise.all([page.waitForEvent('download', SLOW), confirmName(page)]);
+    await expectUnlocked(readFileSync((await download.path())!), ['Pagina 1']);
+  });
 });

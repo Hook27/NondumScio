@@ -24,40 +24,50 @@ async function opened<T>(bytes: Uint8Array, read: (pdf: PDFDocumentProxy) => Pro
 }
 
 describe('readProtection', () => {
-  it('een gewone PDF is niet beveiligd, ook niet als hij ondertekend is', async () => {
+  it('een gewone PDF: niets te vragen', async () => {
     expect(await opened(await makePdfToLock(), readProtection)).toBeNull();
-    expect(await opened(await makePdfToLock({ signature: 'signed' }), readProtection)).toBeNull();
   });
 
   it.each(LOCK_NAMES)('herkent een PDF met beperkingen (%s)', async (lock) => {
     const bytes = await lockPdf(await makePdfToLock(), lock);
-    expect(await opened(bytes, readProtection)).toEqual({ signed: false });
+    expect(await opened(bytes, readProtection)).toEqual({ locked: true, signed: false });
   });
 
-  it('ziet een echte handtekening, maar niet een leeg veld ervoor', async () => {
-    const signed = await lockPdf(await makePdfToLock({ signature: 'signed' }));
-    expect(await opened(signed, readProtection)).toEqual({ signed: true });
+  // De tweede is de vorm van Europese handtekeningen (PAdES).
+  it.each(['adbe.pkcs7.detached', 'ETSI.CAdES.detached'])(
+    'ziet een handtekening, met en zonder beveiliging (%s)',
+    async (subFilter) => {
+      const signed = () => makePdfToLock({ signature: 'signed', subFilter });
+      expect(await opened(await signed(), readProtection)).toEqual({ locked: false, signed: true });
+      expect(await opened(await lockPdf(await signed()), readProtection)).toEqual({
+        locked: true,
+        signed: true,
+      });
+    },
+  );
 
-    const empty = await lockPdf(await makePdfToLock({ signature: 'empty' }));
-    expect(
-      await opened(empty, async (pdf) => {
-        // Hierom niet `IsSignaturesPresent`: die is ook bij een leeg veld waar.
-        const { info } = await pdf.getMetadata();
-        return [
-          (info as { IsSignaturesPresent?: boolean }).IsSignaturesPresent,
-          await readProtection(pdf),
-        ];
-      }),
-    ).toEqual([true, { signed: false }]);
-  });
-
-  it('kan het niet gelezen worden, dan geen fout: het opslaan meldt het dan zelf', async () => {
-    const broken = { getMetadata: () => Promise.reject(new Error('stuk')) };
-    expect(await readProtection(broken as unknown as PDFDocumentProxy)).toBeNull();
-    const half = {
-      getMetadata: async () => ({ info: { EncryptFilterName: 'Standard' } }),
-      getSignatures: () => Promise.reject(new Error('stuk')),
+  it('een leeg veld voor een handtekening telt niet, met en zonder beveiliging', async () => {
+    const read = async (pdf: PDFDocumentProxy) => {
+      // Hierom niet `IsSignaturesPresent`: die is ook bij een leeg veld waar.
+      const { info } = await pdf.getMetadata();
+      const { IsSignaturesPresent } = info as { IsSignaturesPresent?: boolean };
+      return [IsSignaturesPresent, await readProtection(pdf)];
     };
-    expect(await readProtection(half as unknown as PDFDocumentProxy)).toEqual({ signed: false });
+    const empty = () => makePdfToLock({ signature: 'empty' });
+    expect(await opened(await empty(), read)).toEqual([true, null]);
+    expect(await opened(await lockPdf(await empty()), read)).toEqual([
+      true,
+      { locked: true, signed: false },
+    ]);
+  });
+
+  it('kan iets niet gelezen worden, dan geen fout, en telt de rest nog mee', async () => {
+    const fail = () => Promise.reject(new Error('stuk'));
+    const locked = async () => ({ info: { EncryptFilterName: 'Standard' } });
+    const read = (getMetadata: unknown, getSignatures: unknown) =>
+      readProtection({ getMetadata, getSignatures } as unknown as PDFDocumentProxy);
+    expect(await read(fail, fail)).toBeNull();
+    expect(await read(locked, fail)).toEqual({ locked: true, signed: false });
+    expect(await read(fail, async () => [{}])).toEqual({ locked: false, signed: true });
   });
 });
