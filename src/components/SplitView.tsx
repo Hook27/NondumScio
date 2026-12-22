@@ -24,6 +24,7 @@ import { Icon } from './Icon';
 import { PreviewDialog } from './PreviewDialog';
 import { SaveDialog } from './SaveDialog';
 import { useSaveJob } from './useSaveJob';
+import { useUnlock } from './useUnlock';
 import {
   BookmarkNotes,
   BookmarkOptions,
@@ -55,8 +56,18 @@ type SaveState =
  * gaan als één ZIP.
  */
 export function SplitView() {
-  const { doc, pages, activeSources, sourceOf, annotations, redaction, watermarkPlan, undo, redo } =
-    useDocument();
+  const {
+    doc,
+    pages,
+    activeSources,
+    sourceOf,
+    annotations,
+    redaction,
+    watermarkPlan,
+    undo,
+    redo,
+    unlockApproved,
+  } = useDocument();
   useUndoShortcuts(undo, redo);
   const { t } = useI18n();
   const desktop = useDesktop();
@@ -73,6 +84,7 @@ export function SplitView() {
   const [viewing, setViewing] = useState<number | null>(null);
   const [save, setSave] = useState<SaveState>({ status: 'idle' });
   const job = useSaveJob();
+  const [askUnlock, unlockDialog] = useUnlock();
   const [asking, setAsking] = useState(false);
   const info = useInfo(
     <>
@@ -136,7 +148,7 @@ export function SplitView() {
       (doc.status === 'ready' ? doc.sources : []).map((source) => [source.id, source.file]),
     );
     const plans = wanted.map((part) => part.map((position) => pages[position - 1]!));
-    const sources = await readSources(files, plans.flat());
+    const sources = await readSources(files, plans.flat(), { unlock: unlockApproved, signal });
     return buildParts(
       sources,
       plans,
@@ -226,6 +238,13 @@ export function SplitView() {
     downloadPdf(outcome.value, row.fileName);
     setSave({ status: 'saved', fileName: row.fileName });
   };
+
+  /** Voor deze delen eerst, als het moet, de vraag of de beveiliging eraf mag. */
+  const askParts = (wanted: readonly number[][], next: () => void) =>
+    askUnlock(
+      wanted.flat().map((position) => pages[position - 1]!),
+      next,
+    );
 
   const used = new Set(parts.flat());
   const unused = pages.map((_, i) => i + 1).filter((position) => !used.has(position));
@@ -346,7 +365,12 @@ export function SplitView() {
               type="button"
               class="button"
               disabled={busy || chosenRows.length === 0}
-              onClick={() => setAsking(true)}
+              onClick={() =>
+                askParts(
+                  chosenRows.map((row) => row.positions),
+                  () => setAsking(true),
+                )
+              }
             >
               <Icon name="download" />
               {zipLabel}
@@ -377,6 +401,7 @@ export function SplitView() {
               {t.pages.errors[save.code]}
             </p>
           )}
+          {unlockDialog}
           {asking && (
             <SaveDialog
               title={t.split.saveAllTitle}
@@ -443,7 +468,9 @@ export function SplitView() {
                 titleHeader={byBookmarks ? t.split.table.title : t.split.table.part}
                 busy={busy}
                 onView={setViewing}
-                onDownload={(index) => void downloadRow(index)}
+                onDownload={(index) =>
+                  askParts([split.rows[index]!.positions], () => void downloadRow(index))
+                }
               />
             )
           ) : (

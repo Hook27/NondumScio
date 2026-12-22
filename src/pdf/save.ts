@@ -9,9 +9,13 @@ import { pruneUnreachable } from './prune';
 import type { RedactionReport } from './redact';
 import { DEFAULT_REDACTION, type RedactionOptions } from './redactOptions';
 
-/** `unreadable`: een bronbestand kon niet meer van de schijf worden gelezen (verplaatst, hernoemd…). */
+/**
+ * `unreadable`: een bronbestand kon niet meer van de schijf worden gelezen (verplaatst, hernoemd…).
+ * `unlock`: de beveiliging kon niet worden verwijderd. `encrypted`: het bestand is beveiligd, maar
+ * dat was bij het openen niet te zien (er is dus ook niet om toestemming gevraagd).
+ */
 export type SaveErrorCode =
-  'encrypted' | 'failed' | 'redaction' | 'cancelled' | 'tooLarge' | 'unreadable';
+  'encrypted' | 'unlock' | 'failed' | 'redaction' | 'cancelled' | 'tooLarge' | 'unreadable';
 
 export class PdfSaveError extends Error {
   constructor(readonly code: SaveErrorCode) {
@@ -483,22 +487,40 @@ function setBookmarks(
  * Leest de bytes van de bestanden die in het plan voorkomen (met één herkansing, zie
  * `lib/readFile.ts`). Lukt dat niet, dan `PdfSaveError('unreadable')`: het bestand is intussen
  * bijvoorbeeld verplaatst of hernoemd.
+ *
+ * Van de bestanden in `unlock` gaat de beveiliging eraf (zie `unlock.ts`): alleen die waarvoor de
+ * gebruiker dat goedvond. Mislukt dat, dan `PdfSaveError('unlock')`; `signal` breekt het af.
  */
 export async function readSources(
   files: ReadonlyMap<number, File>,
   pages: readonly PageItem[],
+  { unlock, signal }: { unlock?: ReadonlySet<number>; signal?: AbortSignal } = {},
 ): Promise<Map<number, Uint8Array>> {
   const result = new Map<number, Uint8Array>();
   for (const id of new Set(pages.map((page) => page.doc))) {
     const file = files.get(id);
     if (!file) continue;
+    signal?.throwIfAborted();
+    let bytes: Uint8Array;
     try {
-      result.set(id, await readFileBytes(file));
+      bytes = await readFileBytes(file);
     } catch {
       throw new PdfSaveError('unreadable');
     }
+    result.set(id, unlock?.has(id) ? await withoutProtection(bytes, signal) : bytes);
   }
   return result;
+}
+
+/** Dezelfde PDF zonder beveiliging; qpdf wordt pas hier geladen. */
+async function withoutProtection(bytes: Uint8Array, signal?: AbortSignal): Promise<Uint8Array> {
+  try {
+    const { unlockPdf } = await import('./unlock');
+    return await unlockPdf(bytes, signal);
+  } catch {
+    signal?.throwIfAborted();
+    throw new PdfSaveError('unlock');
+  }
 }
 
 /**

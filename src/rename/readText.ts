@@ -1,5 +1,6 @@
 import { renderPageImage } from '../pdf/images';
 import { closePdf, openPdfFile } from '../pdf/loader';
+import { readProtection, type Protection } from '../pdf/protection';
 import { linesFromWords } from './ocrLines';
 import { linesFrom, type TextItem } from './recognize';
 
@@ -9,11 +10,14 @@ const PAGES_TO_READ = 2;
 /** Resolutie voor de tekstherkenning, zoals bij het zoeken in Redigeren. */
 const OCR_DPI = 300;
 
+/** Wat het samenvoegen van een PDF moet weten; daarvoor staat hij niet meer open. */
+export type PdfFacts = { pageCount: number; protection: Protection | null };
+
 /**
  * Leest de tekstlaag van de eerste pagina's van een PDF (bij een scan: de herkende tekst) als
  * regels. De PDF wordt daarna weer gesloten; het bestand zelf bewaart de tool voor het downloaden.
  */
-export async function readLines(file: File): Promise<{ pageCount: number; lines: string[] }> {
+export async function readLines(file: File): Promise<PdfFacts & { lines: string[] }> {
   const { pdf, pageCount } = await openPdfFile(file);
   try {
     const lines: string[] = [];
@@ -23,7 +27,7 @@ export async function readLines(file: File): Promise<{ pageCount: number; lines:
       lines.push(...linesFrom(content.items as TextItem[]));
       page.cleanup();
     }
-    return { pageCount, lines };
+    return { pageCount, protection: await readProtection(pdf), lines };
   } finally {
     closePdf(pdf);
   }
@@ -61,9 +65,12 @@ export async function openScanReader(onStatus?: (progress: number) => void): Pro
   };
 }
 
-/** Het aantal pagina's van een PDF (voor een losse PDF bij het samenvoegen). */
-export async function countPages(file: File): Promise<number> {
+/** Het aantal pagina's en de beveiliging van een PDF (voor een losse PDF bij het samenvoegen). */
+export async function readFacts(file: File): Promise<PdfFacts> {
   const { pdf, pageCount } = await openPdfFile(file);
-  closePdf(pdf);
-  return pageCount;
+  try {
+    return { pageCount, protection: await readProtection(pdf) };
+  } finally {
+    closePdf(pdf);
+  }
 }

@@ -23,6 +23,7 @@ import {
 import { Icon } from './Icon';
 import { SaveDialog } from './SaveDialog';
 import { useSaveJob } from './useSaveJob';
+import { useUnlock } from './useUnlock';
 import { Split, useInfo } from './WorkspaceParts';
 
 type SaveState =
@@ -52,11 +53,13 @@ export function MergeView() {
     bookmarks,
     setBookmarksOn,
     setBookmarksKeep,
+    unlockApproved,
   } = useDocument();
   const { t } = useI18n();
   const [asking, setAsking] = useState(false);
   const [save, setSave] = useState<SaveState>({ status: 'idle' });
   const job = useSaveJob();
+  const [askUnlock, unlockDialog] = useUnlock();
   const redactionProgress = useRedactionProgress();
   useUndoShortcuts(undo, redo);
   const { picking, pickingSource, showPicker } = useFilePicking();
@@ -100,7 +103,8 @@ export function MergeView() {
             }
           : {}),
       };
-      return buildPdf(await readSources(files, pages), pages, options);
+      const sources = await readSources(files, pages, { unlock: unlockApproved, signal });
+      return buildPdf(sources, pages, options);
     });
     // Gestopt (of weggegaan: dan is dit scherm er niet meer en doet dit niets). Niets downloaden.
     if (!outcome.ok && outcome.stopped) {
@@ -145,7 +149,7 @@ export function MergeView() {
               type="button"
               class="button"
               disabled={save.status === 'saving' || !first}
-              onClick={() => setAsking(true)}
+              onClick={() => askUnlock(pages, () => setAsking(true))}
             >
               <Icon name="download" />
               {save.status === 'saving' ? t.pages.saving : t.merge.download}
@@ -171,6 +175,7 @@ export function MergeView() {
               {t.pages.errors[save.code]}
             </p>
           )}
+          {unlockDialog}
           {asking && (
             <SaveDialog
               title={t.merge.saveTitle}

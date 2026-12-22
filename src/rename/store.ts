@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { setUnsavedWork } from '../lib/unsavedWarning';
+import type { Protection } from '../pdf/protection';
 import { loadDb, saveDb, type RenameDb } from './database';
 import type { DateCandidate } from './recognize';
 
@@ -23,6 +24,8 @@ export type RenameDoc = {
   error: boolean;
   /** Aantal pagina's (voor het samenvoegen); 0 als de PDF niet te lezen was. */
   pageCount: number;
+  /** De beveiliging (voor het samenvoegen), of `null`. */
+  protection: Protection | null;
   /** Tekstherkenning voor een scan zonder tekstlaag: niet nodig, bezig, klaar, niets gevonden, mislukt. */
   ocr: 'none' | 'waiting' | 'done' | 'empty' | 'failed';
   /**
@@ -42,6 +45,7 @@ export type ExtraDoc = {
   /** JJMMDD uit de bestandsnaam, of leeg. */
   date: string;
   pageCount: number;
+  protection: Protection | null;
   error: boolean;
 };
 
@@ -83,8 +87,15 @@ const INITIAL: RenameState = {
   bookmarks: true,
 };
 
+/**
+ * De PDF's (id's) waarvan de beveiliging eraf mag bij het samenvoegen (zie `useUnlockDialog`).
+ * Geldt tot Wissen; een nieuw toegevoegde PDF heeft een nieuw nummer en wordt dus opnieuw gevraagd.
+ */
+export const unlockApproved = new Set<number>();
+
 /** Wat Wissen leeg maakt: de brieven, de losse PDF's en wat je bij samenvoegen koos. */
 export function clearRename(): void {
+  unlockApproved.clear();
   setRenameState(() => ({
     docs: [],
     extras: [],
@@ -151,6 +162,7 @@ export function useRenameState(): RenameState {
 /** Alleen voor tests: begin opnieuw. */
 export function resetRenameState(): void {
   setRenameState(() => INITIAL);
+  unlockApproved.clear();
   db = null;
   dbUnsaved = false;
 }

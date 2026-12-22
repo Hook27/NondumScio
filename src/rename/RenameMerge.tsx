@@ -10,10 +10,18 @@ import { initialPages, type PageItem } from '../pages/plan';
 import { PdfSaveError, buildPdf, downloadPdf, readSources, type SaveErrorCode } from '../pdf/save';
 import { dateFromName, mergeName, moveId, orderEntries, type MergeEntry } from './merge';
 import { PreviewDialog } from '../components/PreviewDialog';
-import { countPages } from './readText';
+import { readFacts } from './readText';
 import { proposeNames } from './recognize';
-import { clearRename, newId, setRenameState, useRenameState, type ExtraDoc } from './store';
+import {
+  clearRename,
+  newId,
+  setRenameState,
+  unlockApproved,
+  useRenameState,
+  type ExtraDoc,
+} from './store';
 import { useSaveJob } from '../components/useSaveJob';
+import { useUnlockDialog } from '../components/useUnlock';
 
 type SaveState =
   | { status: 'idle' }
@@ -34,6 +42,7 @@ export function RenameMerge() {
   const { docs, extras, mergeOrder, mergeSkip, bookmarks, changed } = useRenameState();
   const [save, setSave] = useState<SaveState>({ status: 'idle' });
   const job = useSaveJob();
+  const [askUnlock, unlockDialog] = useUnlockDialog(unlockApproved);
   const [notice, setNotice] = useState<string | null>(null);
   const [asking, setAsking] = useState<'save' | 'clear' | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
@@ -63,8 +72,9 @@ export function RenameMerge() {
   const ordered = orderEntries(entries, mergeOrder);
   const chosen = ordered.filter((entry) => !mergeSkip.has(entry.id) && !entry.error);
   const pageTotal = chosen.reduce((total, entry) => total + entry.pageCount, 0);
-  const fileOf = (id: number) =>
-    docs.find((doc) => doc.id === id)?.file ?? extras.find((extra) => extra.id === id)!.file;
+  const docOf = (id: number) =>
+    docs.find((doc) => doc.id === id) ?? extras.find((extra) => extra.id === id)!;
+  const fileOf = (id: number) => docOf(id).file;
 
   useLayoutEffect(() => {
     const pending = moved.current;
@@ -107,16 +117,26 @@ export function RenameMerge() {
         file,
         date: dateFromName(file.name),
         pageCount: 0,
+        protection: null,
         error: false,
       };
       try {
-        extra.pageCount = await countPages(file);
+        Object.assign(extra, await readFacts(file));
       } catch {
         extra.error = true;
       }
       setRenameState((current) => ({ extras: [...current.extras, extra] }));
     }
     setNotice(plural(pdfs.length, m.addedOne, m.added));
+  };
+
+  /** Eerst, als het moet, de vraag of de beveiliging eraf mag (met de naam uit de lijst); dan de naam. */
+  const askSave = () => {
+    const locked = chosen.flatMap((entry) => {
+      const { protection } = docOf(entry.id);
+      return protection ? [{ id: entry.id, name: entry.name, signed: protection.signed }] : [];
+    });
+    askUnlock(locked, () => setAsking('save'));
   };
 
   /** Voegt de gekozen PDF's samen in de volgorde van de lijst, met een bladwijzer per brief. */
@@ -139,7 +159,8 @@ export function RenameMerge() {
             })),
           }
         : {};
-      return buildPdf(await readSources(files, pages), pages, { ...options, signal });
+      const sources = await readSources(files, pages, { unlock: unlockApproved, signal });
+      return buildPdf(sources, pages, { ...options, signal });
     });
     // Gestopt (of weggegaan: dan is dit scherm er niet meer en doet dit niets). Niets downloaden.
     if (!outcome.ok && outcome.stopped) {
@@ -201,7 +222,7 @@ export function RenameMerge() {
               type="button"
               class="button"
               disabled={save.status === 'saving' || chosen.length === 0}
-              onClick={() => setAsking('save')}
+              onClick={askSave}
             >
               {save.status === 'saving' ? m.saving : m.download}
             </button>
@@ -354,6 +375,7 @@ export function RenameMerge() {
           </table>
         )}
       </div>
+      {unlockDialog}
       {asking === 'save' && (
         <SaveDialog
           title={m.saveTitle}

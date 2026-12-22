@@ -89,7 +89,9 @@ export const en: Messages = {
     unsaved: 'Changed, not downloaded yet',
     editedSuffix: 'edited',
     errors: {
-      encrypted: 'This PDF is protected. Saving is not supported for it yet.',
+      encrypted:
+        'This PDF is protected in a way that is not supported here. Nothing was downloaded.',
+      unlock: 'Removing the protection failed. Nothing was downloaded.',
       failed: 'Saving failed. Please try again.',
       redaction:
         'Redacting failed or could not be verified. Nothing was downloaded; try again or choose a lower resolution.',
@@ -485,6 +487,18 @@ export const en: Messages = {
     result: 'Will be downloaded as: {name}',
     download: 'Download',
     cancel: 'Cancel',
+  },
+  unlock: {
+    title: 'Remove the protection?',
+    lockedOne:
+      '{name} is protected against changes. It can only be saved without that protection. Your original stays unchanged.',
+    lockedOther:
+      'These files are protected against changes: {names}. They can only be saved without that protection. Your originals stay unchanged.',
+    signedOne: 'It contains a digital signature. In the new file, that is no longer valid.',
+    signedOther: 'With a digital signature: {names}. In the new file, that is no longer valid.',
+    allowedOne: 'Only do this if you are allowed to change the document.',
+    allowedOther: 'Only do this if you are allowed to change the documents.',
+    confirm: 'Remove and save',
   },
   preview: {
     page: 'Page {n} of {total}',

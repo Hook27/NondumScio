@@ -37,6 +37,7 @@ import { OutlinePanel } from './OutlinePanel';
 import { SaveDialog } from './SaveDialog';
 import { useDragReorder } from './useDragReorder';
 import { useSaveJob } from './useSaveJob';
+import { useUnlock } from './useUnlock';
 import { PaneHead, Split, useInfo } from './WorkspaceParts';
 import { Thumbnail } from './Thumbnail';
 
@@ -71,8 +72,10 @@ export function PageEditor() {
     unsaved,
     beginSave,
     bookmarks,
+    unlockApproved,
   } = useDocument();
   const job = useSaveJob();
+  const [askUnlock, unlockDialog] = useUnlock();
   const redactionProgress = useRedactionProgress();
   // De naam van het eerste bestand is de basis voor voorgestelde bestandsnamen.
   const name = activeSources[0]?.name ?? '';
@@ -190,15 +193,18 @@ export function PageEditor() {
   type SaveRequest = { kind: 'save' | 'extract'; suggestion: string; pages: PageItem[] };
   const [request, setRequest] = useState<SaveRequest | null>(null);
 
+  /** Eerst, als het moet, de vraag of de beveiliging eraf mag; dan het naamvenster. */
+  const askName = (next: SaveRequest) => askUnlock(next.pages, () => setRequest(next));
+
   const askSave = () =>
-    setRequest({ kind: 'save', suggestion: editedFileName(name, t.pages.editedSuffix), pages });
+    askName({ kind: 'save', suggestion: editedFileName(name, t.pages.editedSuffix), pages });
 
   const askExtract = () => {
     const picked = pickPages(pages, selected);
     if (picked.length === 0) return;
     const positions = pages.flatMap((page, i) => (selected.has(page.key) ? [i + 1] : []));
     const suffix = format(t.pages.extractSuffix, { ranges: formatRanges(positions) });
-    setRequest({ kind: 'extract', suggestion: editedFileName(name, suffix), pages: picked });
+    askName({ kind: 'extract', suggestion: editedFileName(name, suffix), pages: picked });
   };
 
   const saveAs = async (current: SaveRequest, fileName: string) => {
@@ -212,7 +218,8 @@ export function PageEditor() {
       const files = new Map(
         (doc.status === 'ready' ? doc.sources : []).map((source) => [source.id, source.file]),
       );
-      return buildPdf(await readSources(files, current.pages), current.pages, {
+      const sources = await readSources(files, current.pages, { unlock: unlockApproved, signal });
+      return buildPdf(sources, current.pages, {
         annotations,
         watermark: watermarkPlan,
         onReport: (report) => (untrimmed = report.untrimmed),
@@ -418,6 +425,7 @@ export function PageEditor() {
               {t.pages.errors[save.code]}
             </p>
           )}
+          {unlockDialog}
           {request && (
             <SaveDialog
               title={request.kind === 'save' ? t.saveDialog.saveTitle : t.saveDialog.extractTitle}
