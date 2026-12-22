@@ -1,2 +1,0 @@
-async function e(e,t){t?.throwIfAborted();let n=new Worker(new URL(new URL(`unlock.worker-DgaJVm6J.js`,import.meta.url).href,``+import.meta.url),{type:`module`}),r=()=>{};try{return await new Promise((i,a)=>{r=()=>a(t.reason),t?.addEventListener(`abort`,r);let o=()=>a(Error(`De beveiliging kon niet worden verwijderd`));n.onmessage=e=>e.data?i(e.data):o(),n.onerror=o,n.onmessageerror=o,n.postMessage(e,[e.buffer])})}finally{t?.removeEventListener(`abort`,r),n.terminate()}}export{e as unlockPdf};
-//# sourceMappingURL=unlock-BulXJwwl.js.map
