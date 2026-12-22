@@ -24,7 +24,7 @@ export type RenameDoc = {
   error: boolean;
   /** Aantal pagina's (voor het samenvoegen); 0 als de PDF niet te lezen was. */
   pageCount: number;
-  /** De beveiliging (voor het samenvoegen), of `null`. */
+  /** Beveiligd of ondertekend (voor het samenvoegen), of `null`. */
   protection: Protection | null;
   /** Tekstherkenning voor een scan zonder tekstlaag: niet nodig, bezig, klaar, niets gevonden, mislukt. */
   ocr: 'none' | 'waiting' | 'done' | 'empty' | 'failed';
@@ -92,10 +92,13 @@ const INITIAL: RenameState = {
  * Geldt tot Wissen; een nieuw toegevoegde PDF heeft een nieuw nummer en wordt dus opnieuw gevraagd.
  */
 export const unlockApproved = new Set<number>();
+/** Hetzelfde voor ondertekende PDF's zonder beveiliging: hiervan is de waarschuwing gelezen. */
+export const signedApproved = new Set<number>();
 
 /** Wat Wissen leeg maakt: de brieven, de losse PDF's en wat je bij samenvoegen koos. */
 export function clearRename(): void {
   unlockApproved.clear();
+  signedApproved.clear();
   setRenameState(() => ({
     docs: [],
     extras: [],
@@ -163,6 +166,7 @@ export function useRenameState(): RenameState {
 export function resetRenameState(): void {
   setRenameState(() => INITIAL);
   unlockApproved.clear();
+  signedApproved.clear();
   db = null;
   dbUnsaved = false;
 }

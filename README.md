@@ -42,11 +42,11 @@ Je kunt meerdere PDF's tegelijk openen (kiezen of slepen), en later met "Bestand
 
 Op de taak _Splitsen_ knip je de pagina's in delen: per vast aantal pagina's, of op bereiken (elk stuk tussen komma's wordt een deel: `1-3, 4-6, 7-`). Het werkt op hetzelfde pagina-plan als _Pagina's_, dus ook na draaien, verwijderen of verplaatsen. Rechts zie je per deel welke pagina's erin komen. Een deel download je los als PDF; alle delen samen als één ZIP (met fflate, MIT, zonder compressie omdat PDF's al gecomprimeerd zijn; `src/lib/zip.ts`). `buildParts` in `src/pdf/save.ts` leest elk bronbestand maar één keer in, ook bij honderden delen.
 
-## Beveiligde PDF's
+## Beveiligde en ondertekende PDF's
 
 Sommige PDF's gaan zonder wachtwoord open, maar de maker heeft wijzigen, afdrukken of kopiëren uitgezet. Zo'n bestand is versleuteld en pdf-lib kan het niet lezen. Klik je op downloaden of uitpakken, dan vraagt een venster daarom eerst of de beveiliging eraf mag, met de naam van elk beveiligd bestand. Dat gebeurt één keer per geopend bestand, bij _Pagina's_, _Samenvoegen_, _Splitsen_, _Bewerken_, _Redigeren_ en het samenvoegen bij _Slim hernoemen_ (`src/components/useUnlock.tsx`). Zeg je nee, dan wordt er niets gedownload. Je origineel blijft altijd zoals het was. Een PDF met een wachtwoord op het openen wordt nog steeds geweigerd.
 
-Of een PDF beveiligd is en of er een digitale handtekening in staat, leest pdf.js bij het openen (`src/pdf/protection.ts`). Een handtekening blijft in het nieuwe bestand staan, maar is dan niet meer geldig; het venster zegt dat erbij.
+Of een PDF beveiligd is en of er een digitale handtekening in staat, leest pdf.js bij het openen (`src/pdf/protection.ts`). Een handtekening is in het nieuwe bestand niet meer geldig; het venster zegt dat erbij. Is een PDF wel ondertekend maar niet beveiligd, dan komt hetzelfde venster met alleen die waarschuwing, ook één keer per geopend bestand. Zo'n bestand gaat niet langs qpdf. Een leeg veld voor een handtekening telt niet mee.
 
 Het verwijderen doet [qpdf](https://github.com/qpdf/qpdf) 12.2.0 (Apache-2.0), vertaald naar WebAssembly in het pakket `@neslinesli93/qpdf-wasm` (ISC). Het programma (1,3 MB) wordt met de site meegeleverd en pas geladen als je het venster bevestigt en opslaat. Het draait in een eigen worker per bestand (`src/pdf/unlock.ts`), zodat _Stoppen_ meteen werkt en het geheugen daarna vrijkomt. Het resultaat gaat daarna gewoon naar pdf-lib.
 

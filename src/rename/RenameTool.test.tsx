@@ -94,12 +94,14 @@ vi.mock('./readText', () => ({
     };
   }),
   // Losse PDF's bij samenvoegen: het aantal pagina's staat in de naam ("… 3p.pdf"), anders 1.
-  // Met "slot" in de naam is hij beveiligd, met "getekend" ook ondertekend.
+  // Met "slot" in de naam is hij beveiligd, met "getekend" ondertekend.
   readFacts: vi.fn(async (file: File) => {
     if (file.name.includes('kapot')) throw new Error('kapot');
+    const locked = file.name.includes('slot');
+    const signed = file.name.includes('getekend');
     return {
       pageCount: Number(/(\d+)p\.pdf$/.exec(file.name)?.[1] ?? 1),
-      protection: file.name.includes('slot') ? { signed: file.name.includes('getekend') } : null,
+      protection: locked || signed ? { locked, signed } : null,
     };
   }),
 }));
@@ -818,6 +820,22 @@ describe('Slim hernoemen: samenvoegen', () => {
     expect(question()!.textContent).toContain('260101 slot.pdf is beveiligd');
     expect(question()!.textContent).not.toContain(u.signedOne);
     expect(buildPdf).not.toHaveBeenCalled();
+  });
+
+  it('een ondertekende PDF zonder beveiliging: één keer waarschuwen', async () => {
+    const s = messages.nl.signature;
+    const warning = () => screen.queryByRole('dialog', { name: s.title });
+    setup();
+    await open('gemeente.pdf');
+    toView(r.views.merge);
+    await addExtras('260101 getekend.pdf');
+    fireEvent.click(screen.getByRole('button', { name: m.download }));
+    expect(warning()!.textContent).toContain('260101 getekend.pdf heeft een digitale handtekening');
+    fireEvent.click(screen.getByRole('button', { name: s.confirm }));
+    expect(screen.getByRole('dialog', { name: m.saveTitle })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: messages.nl.saveDialog.cancel }));
+    fireEvent.click(screen.getByRole('button', { name: m.download }));
+    expect(warning()).toBeNull();
   });
 
   it('Wissen (ook bij Hernoemen) haalt de losse PDF’s en de eigen volgorde weg', async () => {

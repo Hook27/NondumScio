@@ -47,7 +47,13 @@ export async function makePdfToLock({
   pages = 2,
   title = 'Jaarverslag één',
   signature,
-}: { pages?: number; title?: string; signature?: 'signed' | 'empty' } = {}): Promise<Uint8Array> {
+  subFilter = 'adbe.pkcs7.detached',
+}: {
+  pages?: number;
+  title?: string;
+  signature?: 'signed' | 'empty';
+  subFilter?: string;
+} = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   for (let n = 1; n <= pages; n += 1) {
@@ -72,7 +78,7 @@ export async function makePdfToLock({
           context.obj({
             Type: 'Sig',
             Filter: 'Adobe.PPKLite',
-            SubFilter: 'adbe.pkcs7.detached',
+            SubFilter: subFilter,
             ByteRange: [0, 100, 200, 100],
             // Zo lang als een echte: van een heel korte blijft bij AES in pdf.js niets over.
             Contents: PDFHexString.of('3082010a'.repeat(400)),

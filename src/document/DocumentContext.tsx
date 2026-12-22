@@ -50,7 +50,7 @@ export type Source = {
   file: File;
   pdf: PDFDocumentProxy;
   pageCount: number;
-  /** De beveiliging (alleen beperkingen; met een wachtwoord op het openen gaat hij niet open), of `null`. */
+  /** Beveiligd (alleen beperkingen; met een wachtwoord op het openen gaat hij niet open) of ondertekend. */
   protection: Protection | null;
 };
 
@@ -160,6 +160,8 @@ type DocApi = {
    * Steeds hetzelfde object, dat `useUnlock` aanvult: er wordt niets opnieuw om getekend.
    */
   unlockApproved: Set<number>;
+  /** Hetzelfde voor ondertekende bestanden zonder beveiliging: hiervan is de waarschuwing gelezen. */
+  signedApproved: Set<number>;
 };
 
 const DocContext = createContext<DocApi | null>(null);
@@ -213,6 +215,7 @@ export function DocumentProvider({
   // gezien, ook als je meteen daarna een pagina terugzet.
   const remembered = useRef<PageMemory>(new Map());
   const unlockApproved = useRef(new Set<number>()).current;
+  const signedApproved = useRef(new Set<number>()).current;
   rememberPages(remembered.current, history.present.pages);
 
   const release = useCallback(() => {
@@ -306,6 +309,7 @@ export function DocumentProvider({
       }
       loaded.current = sources.map((source) => source.pdf);
       unlockApproved.clear();
+      signedApproved.clear();
       const start: Snapshot = { pages: pagesOf(sources), annotations: [] };
       lastMerge.current = null;
       remembered.current.clear();
@@ -319,7 +323,7 @@ export function DocumentProvider({
       setFileErrors(errors);
     },
     // pagesOf gebruikt alleen refs.
-    [loadFiles, release, unload, unlockApproved],
+    [loadFiles, release, unload, unlockApproved, signedApproved],
   );
 
   const add = useCallback(
@@ -356,13 +360,14 @@ export function DocumentProvider({
     lastMerge.current = null;
     remembered.current.clear();
     unlockApproved.clear();
+    signedApproved.clear();
     setFileErrors([]);
     setBookmarks(NO_BOOKMARKS);
     setOutlineViewState(CLOSED_OUTLINE);
     setWatermarkState(DEFAULT_WATERMARK);
     setSavedWatermark(DEFAULT_WATERMARK);
     setDoc({ status: 'empty' });
-  }, [release, unlockApproved]);
+  }, [release, unlockApproved, signedApproved]);
 
   const setRedaction = useCallback(
     (change: Partial<RedactionOptions>) =>
@@ -513,6 +518,7 @@ export function DocumentProvider({
       unsaved,
       beginSave,
       unlockApproved,
+      signedApproved,
       bookmarks,
       setBookmarksOn,
       setBookmarksKeep,
@@ -545,6 +551,7 @@ export function DocumentProvider({
     unsaved,
     beginSave,
     unlockApproved,
+    signedApproved,
     bookmarks,
     setBookmarksOn,
     setBookmarksKeep,

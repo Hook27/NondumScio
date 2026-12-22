@@ -516,6 +516,14 @@ export const nl = {
     allowedOther: 'Doe dit alleen als je de documenten mag aanpassen.',
     confirm: 'Verwijderen en opslaan',
   },
+  /** Hetzelfde venster voor een ondertekende PDF zonder beveiliging. */
+  signature: {
+    title: 'Opslaan zonder geldige handtekening?',
+    one: '{name} heeft een digitale handtekening. Die is in het nieuwe bestand niet meer geldig. Je origineel blijft ongewijzigd.',
+    other:
+      'Deze bestanden hebben een digitale handtekening: {names}. Die is in het nieuwe bestand niet meer geldig. Je originelen blijven ongewijzigd.',
+    confirm: 'Toch opslaan',
+  },
   /** Het venster om een PDF of een deel te bekijken (Slim hernoemen, Splitsen). */
   preview: {
     page: 'Pagina {n} van {total}',

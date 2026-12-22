@@ -500,6 +500,13 @@ export const en: Messages = {
     allowedOther: 'Only do this if you are allowed to change the documents.',
     confirm: 'Remove and save',
   },
+  signature: {
+    title: 'Save without a valid signature?',
+    one: '{name} has a digital signature. In the new file, that is no longer valid. Your original stays unchanged.',
+    other:
+      'These files have a digital signature: {names}. In the new file, that is no longer valid. Your originals stay unchanged.',
+    confirm: 'Save anyway',
+  },
   preview: {
     page: 'Page {n} of {total}',
     close: 'Close',
