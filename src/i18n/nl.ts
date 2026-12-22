@@ -94,7 +94,9 @@ export const nl = {
     unsaved: 'Gewijzigd, nog niet gedownload',
     editedSuffix: 'bewerkt',
     errors: {
-      encrypted: 'Deze PDF is beveiligd. Opslaan wordt daarvoor nog niet ondersteund.',
+      encrypted:
+        'Deze PDF is beveiligd op een manier die hier niet wordt ondersteund. Er is niets gedownload.',
+      unlock: 'De beveiliging verwijderen is mislukt. Er is niets gedownload.',
       failed: 'Opslaan is mislukt. Probeer het opnieuw.',
       redaction:
         'Redigeren is mislukt of kon niet worden gecontroleerd. Er is niets gedownload; probeer het opnieuw of kies een lagere resolutie.',
@@ -498,6 +500,21 @@ export const nl = {
     result: 'Wordt gedownload als: {name}',
     download: 'Downloaden',
     cancel: 'Annuleren',
+  },
+  /** Vóór het opslaan van een PDF met beperkingen (geen wachtwoord op het openen): mag dat eraf? */
+  unlock: {
+    title: 'Beveiliging verwijderen?',
+    lockedOne:
+      '{name} is beveiligd tegen wijzigen. Opslaan kan alleen zonder die beveiliging. Je origineel blijft ongewijzigd.',
+    lockedOther:
+      'Deze bestanden zijn beveiligd tegen wijzigen: {names}. Opslaan kan alleen zonder die beveiliging. Je originelen blijven ongewijzigd.',
+    signedOne:
+      'Er staat een digitale handtekening in. Die is in het nieuwe bestand niet meer geldig.',
+    signedOther:
+      'Met een digitale handtekening: {names}. Die is in het nieuwe bestand niet meer geldig.',
+    allowedOne: 'Doe dit alleen als je het document mag aanpassen.',
+    allowedOther: 'Doe dit alleen als je de documenten mag aanpassen.',
+    confirm: 'Verwijderen en opslaan',
   },
   /** Het venster om een PDF of een deel te bekijken (Slim hernoemen, Splitsen). */
   preview: {

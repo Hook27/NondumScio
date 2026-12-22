@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readPdf } from '../compare/readPdf';
 import { pageSize } from '../compare/visual';
 import { flakyFile } from '../lib/testFiles';
-import { countPages, readLines } from '../rename/readText';
+import { readFacts, readLines } from '../rename/readText';
 import { PdfLoadError } from './loader';
 import { PdfSaveError, readSources } from './save';
 
@@ -21,7 +21,7 @@ describe('elke plek die een gekozen bestand leest, meldt "niet te lezen" (niet "
     ['Vergelijken en Platte tekst: de tekst', () => readPdf(gone())],
     ['Vergelijken en Triage: het beeld', () => pageSize(gone(), 1)],
     ['Slim hernoemen: de tekst', () => readLines(gone())],
-    ['Slim hernoemen: het aantal pagina’s', () => countPages(gone())],
+    ['Slim hernoemen: het aantal pagina’s', () => readFacts(gone())],
   ])('%s', async (_, read) => {
     expect(await codeOf(read())).toBe('unreadable');
   });

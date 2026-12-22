@@ -14,7 +14,8 @@ export function ConfirmDialog({
   onCancel,
 }: {
   title: string;
-  text: string;
+  /** De uitleg; een lijst wordt een alinea per stuk. */
+  text: string | readonly string[];
   cancel: string;
   confirm: string;
   onConfirm: () => void;
@@ -53,9 +54,11 @@ export function ConfirmDialog({
       <h2 id="confirm-dialog-title" class="save-dialog__title">
         {title}
       </h2>
-      <p id="confirm-dialog-text" class="confirm-dialog__text">
-        {text}
-      </p>
+      <div id="confirm-dialog-text" class="confirm-dialog__text">
+        {[text].flat().map((paragraph) => (
+          <p key={paragraph}>{paragraph}</p>
+        ))}
+      </div>
       <div class="save-dialog__actions">
         <button ref={safe} type="button" class="button button--secondary" onClick={onCancel}>
           {cancel}

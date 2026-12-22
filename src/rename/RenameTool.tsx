@@ -277,12 +277,17 @@ function RenameList() {
         showText: getRenameState().showAll,
         error: false,
         pageCount: 0,
+        protection: null,
         ocr: 'none',
         dateOcr: 'none',
       };
       try {
-        const { lines, pageCount } = await readLines(file);
-        Object.assign(doc, { lines, pageCount }, fieldsFrom(lines, file.name, getRenameDb()));
+        const { lines, pageCount, protection } = await readLines(file);
+        Object.assign(
+          doc,
+          { lines, pageCount, protection },
+          fieldsFrom(lines, file.name, getRenameDb()),
+        );
         // Een scan zonder tekstlaag, of zonder duidelijke briefdatum: straks met tekstherkenning.
         if (lines.length === 0 && pageCount > 0) doc.ocr = 'waiting';
         else if (lines.length > 0 && !clearDate(doc.dates)) doc.dateOcr = 'waiting';

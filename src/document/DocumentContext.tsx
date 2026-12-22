@@ -38,6 +38,7 @@ import {
 import { setUnsavedWork } from '../lib/unsavedWarning';
 import { looksLikePdf, type LoadErrorCode } from '../pdf/detect';
 import { PdfLoadError, closePdf, loadPdf, readPdfBytes, type LoadedPdf } from '../pdf/loader';
+import { readProtection, type Protection } from '../pdf/protection';
 
 /** Een geopend bestand. Het blijft geladen tot je alles sluit (ook voor ongedaan maken). */
 export type Source = {
@@ -49,6 +50,8 @@ export type Source = {
   file: File;
   pdf: PDFDocumentProxy;
   pageCount: number;
+  /** De beveiliging (alleen beperkingen; met een wachtwoord op het openen gaat hij niet open), of `null`. */
+  protection: Protection | null;
 };
 
 /** Een bestand dat niet geopend kon worden. */
@@ -152,6 +155,11 @@ type DocApi = {
    * hetzelfde document is.
    */
   beginSave: () => () => void;
+  /**
+   * De bestanden (`Source.id`) waarvan de beveiliging eraf mag bij het opslaan; geldt tot je sluit.
+   * Steeds hetzelfde object, dat `useUnlock` aanvult: er wordt niets opnieuw om getekend.
+   */
+  unlockApproved: Set<number>;
 };
 
 const DocContext = createContext<DocApi | null>(null);
@@ -204,6 +212,7 @@ export function DocumentProvider({
   // Bijgewerkt bij elke weergave (niet in een effect): zo kent het geheugen elke stand die je hebt
   // gezien, ook als je meteen daarna een pagina terugzet.
   const remembered = useRef<PageMemory>(new Map());
+  const unlockApproved = useRef(new Set<number>()).current;
   rememberPages(remembered.current, history.present.pages);
 
   const release = useCallback(() => {
@@ -220,7 +229,8 @@ export function DocumentProvider({
       const openFile = async (file: File) => {
         const bytes = await readPdfBytes(file);
         if (!looksLikePdf(bytes)) throw new PdfLoadError('not-pdf');
-        return load(bytes);
+        const result = await load(bytes);
+        return { ...result, protection: await readProtection(result.pdf) };
       };
       // Een eenmalige storing (bijvoorbeeld pdf.js dat onder zware belasting niet op tijd
       // opstart) mag een goed bestand niet als beschadigd laten melden: dan nog één keer
@@ -249,6 +259,7 @@ export function DocumentProvider({
             file,
             pdf: outcome.value.result.pdf,
             pageCount: outcome.value.result.pageCount,
+            protection: outcome.value.result.protection,
           });
         } else {
           const error = outcome.reason as unknown;
@@ -294,6 +305,7 @@ export function DocumentProvider({
         return;
       }
       loaded.current = sources.map((source) => source.pdf);
+      unlockApproved.clear();
       const start: Snapshot = { pages: pagesOf(sources), annotations: [] };
       lastMerge.current = null;
       remembered.current.clear();
@@ -307,7 +319,7 @@ export function DocumentProvider({
       setFileErrors(errors);
     },
     // pagesOf gebruikt alleen refs.
-    [loadFiles, release, unload],
+    [loadFiles, release, unload, unlockApproved],
   );
 
   const add = useCallback(
@@ -343,13 +355,14 @@ export function DocumentProvider({
     setSaved(null);
     lastMerge.current = null;
     remembered.current.clear();
+    unlockApproved.clear();
     setFileErrors([]);
     setBookmarks(NO_BOOKMARKS);
     setOutlineViewState(CLOSED_OUTLINE);
     setWatermarkState(DEFAULT_WATERMARK);
     setSavedWatermark(DEFAULT_WATERMARK);
     setDoc({ status: 'empty' });
-  }, [release]);
+  }, [release, unlockApproved]);
 
   const setRedaction = useCallback(
     (change: Partial<RedactionOptions>) =>
@@ -499,6 +512,7 @@ export function DocumentProvider({
       watermarkPlan: plannedWatermark,
       unsaved,
       beginSave,
+      unlockApproved,
       bookmarks,
       setBookmarksOn,
       setBookmarksKeep,
@@ -530,6 +544,7 @@ export function DocumentProvider({
     plannedWatermark,
     unsaved,
     beginSave,
+    unlockApproved,
     bookmarks,
     setBookmarksOn,
     setBookmarksKeep,

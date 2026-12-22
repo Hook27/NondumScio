@@ -392,6 +392,8 @@ describe('Samenvoegen: voortgang en Stoppen', () => {
     vi.mocked(buildPdf).mockImplementationOnce(() => work.promise);
     fireEvent.click(button(nl.merge.download));
     fireEvent.click(screen.getByRole('button', { name: nl.saveDialog.download }));
+    // Pas stoppen als het samenstellen loopt: tijdens het inlezen zou `buildPdf` niet eens beginnen.
+    await waitFor(() => expect(buildPdf).toHaveBeenCalledTimes(1));
     fireEvent.click(await screen.findByRole('button', { name: nl.pages.stop }));
     expect(screen.getByText(nl.pages.stopping)).toBeTruthy();
     work.release();

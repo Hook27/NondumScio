@@ -94,9 +94,13 @@ vi.mock('./readText', () => ({
     };
   }),
   // Losse PDF's bij samenvoegen: het aantal pagina's staat in de naam ("… 3p.pdf"), anders 1.
-  countPages: vi.fn(async (file: File) => {
+  // Met "slot" in de naam is hij beveiligd, met "getekend" ook ondertekend.
+  readFacts: vi.fn(async (file: File) => {
     if (file.name.includes('kapot')) throw new Error('kapot');
-    return Number(/(\d+)p\.pdf$/.exec(file.name)?.[1] ?? 1);
+    return {
+      pageCount: Number(/(\d+)p\.pdf$/.exec(file.name)?.[1] ?? 1),
+      protection: file.name.includes('slot') ? { signed: file.name.includes('getekend') } : null,
+    };
   }),
 }));
 
@@ -773,6 +777,47 @@ describe('Slim hernoemen: samenvoegen', () => {
     );
     expect((await screen.findByRole('alert')).textContent).toBe(messages.nl.pages.errors.encrypted);
     expect(vi.mocked(buildPdf).mock.calls[1]![2]).toEqual({ signal: expect.anything() });
+  });
+
+  it('een beveiligde PDF: eerst vragen, één keer, alleen als hij meedoet', async () => {
+    const u = messages.nl.unlock;
+    const question = () => screen.queryByRole('dialog', { name: u.title });
+    const naming = () => screen.queryByRole('dialog', { name: m.saveTitle });
+    setup();
+    await open('gemeente.pdf');
+    toView(r.views.merge);
+    await addExtras('260101 slot getekend.pdf');
+
+    // Uitgevinkt doet hij niet mee: dan ook geen vraag.
+    fireEvent.click(screen.getByLabelText('260101 slot getekend.pdf samenvoegen'));
+    fireEvent.click(screen.getByRole('button', { name: m.download }));
+    expect(question()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: messages.nl.saveDialog.cancel }));
+
+    fireEvent.click(screen.getByLabelText('260101 slot getekend.pdf samenvoegen'));
+    fireEvent.click(screen.getByRole('button', { name: m.download }));
+    expect(question()!.textContent).toContain('260101 slot getekend.pdf is beveiligd');
+    expect(question()!.textContent).toContain(u.signedOne);
+    fireEvent.click(screen.getByRole('button', { name: messages.nl.saveDialog.cancel }));
+    expect(question()).toBeNull();
+    expect(naming()).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: m.download }));
+    fireEvent.click(screen.getByRole('button', { name: u.confirm }));
+    expect(naming()).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: messages.nl.saveDialog.cancel }));
+    fireEvent.click(screen.getByRole('button', { name: m.download }));
+    expect(question()).toBeNull();
+    expect(naming()).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: messages.nl.saveDialog.cancel }));
+
+    // Weg en opnieuw toegevoegd: dan is het een nieuw geopend bestand.
+    fireEvent.click(screen.getByRole('button', { name: m.clearExtras }));
+    await addExtras('260101 slot.pdf');
+    fireEvent.click(screen.getByRole('button', { name: m.download }));
+    expect(question()!.textContent).toContain('260101 slot.pdf is beveiligd');
+    expect(question()!.textContent).not.toContain(u.signedOne);
+    expect(buildPdf).not.toHaveBeenCalled();
   });
 
   it('Wissen (ook bij Hernoemen) haalt de losse PDF’s en de eigen volgorde weg', async () => {

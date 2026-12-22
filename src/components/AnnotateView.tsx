@@ -44,6 +44,7 @@ import { Icon, IconButton, type IconName } from './Icon';
 import { SaveDialog } from './SaveDialog';
 import { PageNav, ZoomBar } from './PageBars';
 import { useSaveJob } from './useSaveJob';
+import { useUnlock } from './useUnlock';
 import { PaneHead, Split, useInfo } from './WorkspaceParts';
 import { DPI_CHOICES } from '../pdf/redactOptions';
 import type { RedactionReport } from '../pdf/redact';
@@ -160,6 +161,7 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
     beginSave,
     unsaved,
     bookmarks,
+    unlockApproved,
   } = useDocument();
   const { t } = useI18n();
   const redactMode = mode === 'redact';
@@ -193,6 +195,7 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
   const redactionProgress = useRedactionProgress();
   // Het opslaan: stopt bij Stoppen en als je het scherm verlaat.
   const job = useSaveJob();
+  const [askUnlock, unlockDialog] = useUnlock();
 
   // Het concept (wat je nu tekent, sleept of typt) staat ook in een ref, zodat twee handelingen
   // vlak na elkaar (zoals een klik naast het tekstveld, waarna het veld zijn focus verliest)
@@ -541,7 +544,8 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
       const files = new Map(
         (doc.status === 'ready' ? doc.sources : []).map((source) => [source.id, source.file]),
       );
-      return buildPdf(await readSources(files, pages), pages, {
+      const sources = await readSources(files, pages, { unlock: unlockApproved, signal });
+      return buildPdf(sources, pages, {
         annotations,
         watermark: watermarkPlan,
         // Bij meer bestanden komen de pagina's in een nieuw document: de bladwijzers gaan dan mee.
@@ -666,7 +670,7 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
                 type="button"
                 class="button"
                 disabled={busy || !first}
-                onClick={() => setAsking(true)}
+                onClick={() => askUnlock(pages, () => setAsking(true))}
               >
                 <Icon name="download" />
                 {busy ? t.pages.saving : t.pages.save}
@@ -927,6 +931,7 @@ export function AnnotateView({ mode = 'annotate' }: { mode?: 'annotate' | 'redac
               {t.pages.errors[save.code]}
             </p>
           )}
+          {unlockDialog}
           {asking && (
             <SaveDialog
               title={t.saveDialog.saveTitle}
