@@ -92,6 +92,8 @@ export function ClipViewer({ image, onSave }: { image: ClipImage; onSave: () => 
   const viewport = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
+  /** De vinger, muis of pen die sleept; andere tellen niet mee tot die klaar is. */
+  const dragger = useRef<number | null>(null);
   const lastClient = useRef<{ x: number; y: number } | null>(null);
   const moveFrame = useRef(0);
   const scrollFrame = useRef(0);
@@ -331,7 +333,12 @@ export function ClipViewer({ image, onSave }: { image: ClipImage; onSave: () => 
     scrollFrame.current = requestAnimationFrame(step);
   };
 
+  /** Een andere vinger (of muis, of pen) dan die nu sleept. */
+  const isOther = (event: PointerEvent) =>
+    drag.current !== null && event.pointerId !== dragger.current;
+
   const onPointerDown = (event: PointerEvent) => {
+    if (isOther(event)) return;
     viewport.current?.focus({ preventScroll: true });
     lastClient.current = { x: event.clientX, y: event.clientY };
     const now = getClipState();
@@ -406,6 +413,7 @@ export function ClipViewer({ image, onSave }: { image: ClipImage; onSave: () => 
       }
     }
     if (drag.current) {
+      dragger.current = event.pointerId;
       try {
         stage.current?.setPointerCapture(event.pointerId);
       } catch {
@@ -417,6 +425,7 @@ export function ClipViewer({ image, onSave }: { image: ClipImage; onSave: () => 
   };
 
   const onPointerMove = (event: PointerEvent) => {
+    if (isOther(event)) return;
     lastClient.current = { x: event.clientX, y: event.clientY };
     const p = pt(event.clientX, event.clientY);
     setCoords({ x: Math.round(p.x), y: Math.round(p.y) });
@@ -433,7 +442,7 @@ export function ClipViewer({ image, onSave }: { image: ClipImage; onSave: () => 
   };
 
   const endDrag = (event: PointerEvent) => {
-    if (!drag.current) return;
+    if (!drag.current || isOther(event)) return;
     if (moveFrame.current) {
       cancelAnimationFrame(moveFrame.current);
       moveFrame.current = 0;
@@ -675,7 +684,9 @@ export function ClipViewer({ image, onSave }: { image: ClipImage; onSave: () => 
             if (drag.current) endDrag(event);
           }}
           onDblClick={onDoubleClick}
-          onPointerLeave={() => setCoords(null)}
+          onPointerLeave={(event) => {
+            if (!isOther(event)) setCoords(null);
+          }}
         >
           <img class="clip-stage__image" src={image.url} alt="" draggable={false} />
           <svg

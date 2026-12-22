@@ -968,3 +968,92 @@ test.describe('Webpagina knippen', () => {
     await expect(page.getByRole('heading', { name: c.dropTitle })).toBeVisible();
   });
 });
+
+test.describe('Webpagina knippen op een tablet', () => {
+  // Een breed scherm met aanraking: op een telefoon is dit onderdeel er niet.
+  test.use({ hasTouch: true });
+  test.beforeEach(({ isMobile }) => {
+    test.skip(isMobile, 'Geavanceerd is er alleen op een breed scherm');
+  });
+
+  test('met meer vingers sleept alleen de eerste: een kader, en het beeld met de hand', async ({
+    page,
+  }) => {
+    await openScreenshot(page);
+    await page.getByLabel(c.boxes.autoTrim).uncheck();
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      (window as unknown as { seen: string[] }).seen = seen;
+      for (const type of ['down', 'up', 'cancel']) {
+        document.addEventListener(
+          `pointer${type}`,
+          (event) => seen.push(`${type} ${(event as PointerEvent).pointerId}`),
+          true,
+        );
+      }
+    });
+    const viewport = page.getByTestId('clip-viewport');
+    const area = (await viewport.boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    /** Vingers als [nummer, x, y], gerekend vanaf de hoek van het beeldvak. */
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: number[][]) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: points.map(([id, x, y]) => ({ id, x: area.x + x!, y: area.y + y! })),
+      });
+    /** De eerste vinger gaat van (60, 60) naar (260, 200); twee andere bewegen er dwars doorheen. */
+    const threeFingers = async () => {
+      await touch('touchStart', [[1, 60, 60]]);
+      await touch('touchMove', [[1, 80, 74]]);
+      await touch('touchStart', [
+        [1, 80, 74],
+        [2, 340, 250],
+        [3, 300, 80],
+      ]);
+      for (let i = 1; i <= 8; i += 1) {
+        await touch('touchMove', [
+          [1, 80 + i * 20, 74 + i * 14],
+          [2, 340 - i * 10, 250 - i * 6],
+          [3, 300 + i * 8, 80 + i * 20],
+        ]);
+      }
+      // De andere gaan eerst omhoog (alleen de genoemde); de eerste sleept door.
+      await touch('touchEnd', [
+        [2, 260, 202],
+        [3, 364, 240],
+      ]);
+      await touch('touchMove', [[1, 260, 200]]);
+      await touch('touchEnd', []);
+    };
+
+    const stage = (await page.locator('.clip-stage').boundingBox())!;
+    const zoom = stage.width / W;
+    await threeFingers();
+    await expect(page.getByTestId('clip-status')).toContainText('Kader 1 toegevoegd (');
+    await expect(boxes(page)).toHaveCount(1);
+    const shown = (await boxes(page).first().textContent())!;
+    const box = /(\d+),(\d+) · (\d+)×(\d+)/.exec(shown)!.slice(1).map(Number);
+    const wanted = [
+      (area.x + 60 - stage.x) / zoom,
+      (area.y + 60 - stage.y) / zoom,
+      200 / zoom,
+      140 / zoom,
+    ];
+    box.forEach((value, i) => expect(Math.abs(value - wanted[i]!), shown).toBeLessThanOrEqual(3));
+
+    // Zo kwam het echt binnen: drie vingers neer, en de eerste als laatste omhoog.
+    const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+    const ids = seen.filter((entry) => entry.startsWith('down')).map((entry) => entry.slice(5));
+    expect(new Set(ids).size).toBe(3);
+    expect(seen).toHaveLength(6);
+    expect(seen.at(-1)).toBe(`up ${ids[0]}`);
+
+    // Met de hand: het beeld volgt de eerste vinger, 140 px omlaag.
+    await page.getByRole('button', { name: c.tools.hand }).click();
+    await viewport.evaluate((element) => (element.scrollTop = 600));
+    await threeFingers();
+    expect(await viewport.evaluate((element) => element.scrollTop)).toBeCloseTo(460, 0);
+    await expect(boxes(page)).toHaveCount(1);
+    await cdp.detach();
+  });
+});
